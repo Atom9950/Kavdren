@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Pressable,
@@ -21,28 +22,35 @@ import {
   Plus,
   Sun,
 } from "lucide-react-native";
+import { apiRequest } from "../lib/api";
 
 type WeatherType = "sun" | "cloud" | "rain";
 
-const SITES = [
-  "Tower B — Phase 2",
-  "North Block — Basement",
-  "Block A — Finishing",
-];
+interface ProjectOption {
+  id: string;
+  name: string;
+  code: string;
+}
 
 export default function NewDailyLogScreen() {
   const router = useRouter();
-  const [selectedSiteIdx, setSelectedSiteIdx] = useState(0);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [selectedIdx, setSelectedIdx] = useState(0);
   const [laborCount, setLaborCount] = useState(24);
   const [weather, setWeather] = useState<WeatherType>("sun");
   const [summary, setSummary] = useState("");
-  const [photos, setPhotos] = useState<string[]>([
-    "https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=400&q=80",
-    "https://images.unsplash.com/photo-1503387762-592deb58ef4e?w=400&q=80",
-  ]);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    apiRequest<{ projects: ProjectOption[] }>("/projects")
+      .then((res) => setProjects(res.projects))
+      .catch(() => {});
+  }, []);
 
   const cycleSite = () => {
-    setSelectedSiteIdx((prev) => (prev + 1) % SITES.length);
+    if (projects.length === 0) return;
+    setSelectedIdx((prev) => (prev + 1) % projects.length);
   };
 
   const handleAddPhoto = async () => {
@@ -65,13 +73,45 @@ export default function NewDailyLogScreen() {
     }
   };
 
-  const handleSubmit = () => {
-    Alert.alert(
-      "Daily Log Submitted",
-      `${SITES[selectedSiteIdx]} · ${laborCount} workers`,
-      [{ text: "Done", onPress: () => router.back() }]
-    );
+  const handleSubmit = async () => {
+    const selected = projects[selectedIdx];
+    if (!selected) {
+      Alert.alert("No site selected", "Create a site in the Sites tab first.");
+      return;
+    }
+    if (summary.trim().length < 3) {
+      Alert.alert("Work summary required", "Describe what was completed today.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiRequest("/projects/daily-logs", {
+        method: "POST",
+        body: JSON.stringify({
+          projectId: selected.id,
+          laborCount,
+          weather,
+          workSummary: summary.trim(),
+          photoUrls: photos,
+        }),
+      });
+      Alert.alert(
+        "Daily Log Submitted",
+        `${selected.name} · ${laborCount} workers`,
+        [{ text: "Done", onPress: () => router.back() }]
+      );
+    } catch (err) {
+      Alert.alert(
+        "Submission failed",
+        err instanceof Error ? err.message : "Could not submit daily log"
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const currentProject = projects[selectedIdx];
 
   return (
     <SafeAreaView className="flex-1 bg-surface">
@@ -111,7 +151,9 @@ export default function NewDailyLogScreen() {
                 className="flex-row items-center justify-between rounded-full bg-surface-tonal px-4 py-3 active:bg-surface-tonal-hover"
               >
                 <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface-tonal">
-                  {SITES[selectedSiteIdx]}
+                  {currentProject
+                    ? `${currentProject.name} (${currentProject.code})`
+                    : "No sites available — create one first"}
                 </Text>
                 <ChevronDown size={16} color="#71717A" strokeWidth={1.5} />
               </Pressable>
@@ -121,20 +163,15 @@ export default function NewDailyLogScreen() {
               <Text className="font-sans text-[13px] leading-[18px] text-on-surface-muted">
                 Date
               </Text>
-              <Pressable
-                onPress={() =>
-                  Alert.alert("Date", "Selected: Today, Dec 21")
-                }
-                className="flex-row items-center justify-between rounded-full bg-surface-tonal px-4 py-3 active:bg-surface-tonal-hover"
-              >
+              <View className="flex-row items-center justify-between rounded-full bg-surface-tonal px-4 py-3">
                 <Text
                   className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface-tonal"
                   style={{ fontVariant: ["tabular-nums"] }}
                 >
-                  Today, Dec 21
+                  Today
                 </Text>
                 <Calendar size={16} color="#71717A" strokeWidth={1.5} />
-              </Pressable>
+              </View>
             </View>
           </View>
 
@@ -253,14 +290,18 @@ export default function NewDailyLogScreen() {
         {/* 6. Full-width Pill CTA Button */}
         <Pressable
           onPress={handleSubmit}
-          className="w-full items-center justify-center rounded-full bg-primary py-3.5 active:opacity-85"
+          disabled={submitting}
+          className="w-full items-center justify-center rounded-full bg-primary py-3.5 active:opacity-85 disabled:opacity-60"
         >
-          <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-primary">
-            Submit Log
-          </Text>
+          {submitting ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-primary">
+              Submit Log
+            </Text>
+          )}
         </Pressable>
       </View>
     </SafeAreaView>
   );
 }
-

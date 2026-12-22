@@ -1,6 +1,5 @@
 import "../global.css";
 import React, { useEffect } from "react";
-import { ActivityIndicator, View } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -11,6 +10,7 @@ import {
   Inter_600SemiBold,
 } from "@expo-google-fonts/inter";
 import { AuthProvider, useAuth } from "../contexts/AuthContext";
+import { KavdrenSplash } from "../components/KavdrenSplash";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -42,11 +42,7 @@ function RootNavigator() {
   }, [user, isLoading, needsSetup, segments, router]);
 
   if (isLoading) {
-    return (
-      <View className="flex-1 items-center justify-center bg-surface">
-        <ActivityIndicator color="#09090B" />
-      </View>
-    );
+    return <KavdrenSplash />;
   }
 
   return (
@@ -62,8 +58,38 @@ function RootNavigator() {
       <Stack.Screen name="setup" />
       <Stack.Screen name="reset-password" />
       <Stack.Screen name="team" />
+      <Stack.Screen name="approvals" />
+      <Stack.Screen name="sites/[id]" />
       <Stack.Screen
         name="invite-member"
+        options={{
+          presentation: "modal",
+          animation: "slide_from_bottom",
+        }}
+      />
+      <Stack.Screen
+        name="new-site"
+        options={{
+          presentation: "modal",
+          animation: "slide_from_bottom",
+        }}
+      />
+      <Stack.Screen
+        name="new-site-client"
+        options={{
+          presentation: "modal",
+          animation: "slide_from_right",
+        }}
+      />
+      <Stack.Screen
+        name="new-material"
+        options={{
+          presentation: "modal",
+          animation: "slide_from_bottom",
+        }}
+      />
+      <Stack.Screen
+        name="new-issue"
         options={{
           presentation: "modal",
           animation: "slide_from_bottom",

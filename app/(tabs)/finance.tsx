@@ -1,90 +1,171 @@
-import React, { useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect } from "expo-router";
 import { Plus } from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
+import { useAuth } from "../../contexts/AuthContext";
+import { apiRequest } from "../../lib/api";
 
 type FinanceTab = "approvals" | "orders" | "invoices";
 
-interface ApprovalPO {
+interface PurchaseOrder {
   id: string;
-  title: string;
-  meta: string;
+  code: string;
+  totalAmount: string;
+  status: "pending" | "approved" | "rejected" | "delivered";
+  vendor: { id: string; name: string };
+  project: { id: string; name: string; code: string };
 }
 
-const INITIAL_APPROVALS: ApprovalPO[] = [
-  {
-    id: "po-891",
-    title: "PO #891 · UltraTech Suppliers",
-    meta: "$14,200 · Accounts · 1h ago",
-  },
-  {
-    id: "po-889",
-    title: "PO #889 · Jindal Steel Works",
-    meta: "$28,450 · North Yard · 4h ago",
-  },
-];
+interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  partyName: string;
+  total: string;
+  status: "draft" | "sent" | "paid";
+  project: { id: string; name: string; code: string };
+}
 
-const RECENT_LEDGER = [
-  {
-    id: "inv-402",
-    title: "INV-402 · Apex Concrete",
-    meta: "Paid · Dec 19",
-    amount: "$9,800",
-  },
-  {
-    id: "inv-398",
-    title: "INV-398 · Metro Scaffolding",
-    meta: "Paid · Dec 17",
-    amount: "$3,400",
-  },
-];
-
-const ORDERS = [
-  {
-    id: "o1",
-    title: "PO #891 · UltraTech Suppliers",
-    meta: "Pending Approval · Dec 21",
-    amount: "$14,200",
-    pending: true,
-  },
-  {
-    id: "o2",
-    title: "PO #889 · Jindal Steel Works",
-    meta: "Pending Approval · Dec 21",
-    amount: "$28,450",
-    pending: true,
-  },
-  {
-    id: "o3",
-    title: "PO #884 · Bharat Aggregates",
-    meta: "Delivered · Dec 18",
-    amount: "$6,120",
-    pending: false,
-  },
-];
+function formatMoney(val: string): string {
+  const num = Number(val);
+  if (Number.isNaN(num)) return `$${val}`;
+  return `$${num.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+}
 
 export default function FinanceScreen() {
-  const [activeTab, setActiveTab] = useState<FinanceTab>("approvals");
-  const [approvals, setApprovals] = useState<ApprovalPO[]>(INITIAL_APPROVALS);
+  const { user } = useAuth();
+  const canApprove = user?.role === "admin" || user?.role === "manager";
+  const canMarkPaid = user?.role === "admin" || user?.role === "accounts";
 
-  const handleReview = (item: ApprovalPO) => {
-    Alert.alert(item.title, item.meta, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Approve",
-        onPress: () =>
-          setApprovals((prev) => prev.filter((entry) => entry.id !== item.id)),
-      },
-    ]);
+  const [orders, setOrders] = useState<PurchaseOrder[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState<FinanceTab>(
+    canApprove ? "approvals" : "orders"
+  );
+
+  const loadFinance = useCallback(async () => {
+    try {
+      const [ordersRes, invoicesRes] = await Promise.all([
+        apiRequest<{ orders: PurchaseOrder[] }>("/finance/orders"),
+        apiRequest<{ invoices: Invoice[] }>("/finance/invoices"),
+      ]);
+      setOrders(ordersRes.orders);
+      setInvoices(invoicesRes.invoices);
+    } catch (err) {
+      Alert.alert(
+        "Failed to load finance",
+        err instanceof Error ? err.message : "Could not fetch finance data"
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadFinance();
+    }, [loadFinance])
+  );
+
+  const pendingOrders = useMemo(
+    () => orders.filter((o) => o.status === "pending"),
+    [orders]
+  );
+
+  const paidInvoices = useMemo(
+    () => invoices.filter((i) => i.status === "paid"),
+    [invoices]
+  );
+
+  const handleOrderAction = async (
+    order: PurchaseOrder,
+    action: "approve" | "reject" | "deliver"
+  ) => {
+    try {
+      await apiRequest(`/finance/orders/${order.id}/${action}`, {
+        method: "POST",
+      });
+      await loadFinance();
+    } catch (err) {
+      Alert.alert(
+        "Action failed",
+        err instanceof Error ? err.message : `Could not ${action} order`
+      );
+    }
+  };
+
+  const handleReview = (order: PurchaseOrder) => {
+    Alert.alert(
+      `${order.code} · ${order.vendor.name}`,
+      `${formatMoney(order.totalAmount)} · ${order.project.name}`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reject",
+          style: "destructive",
+          onPress: () => handleOrderAction(order, "reject"),
+        },
+        {
+          text: "Approve",
+          onPress: () => handleOrderAction(order, "approve"),
+        },
+      ]
+    );
+  };
+
+  const handleOrderPress = (order: PurchaseOrder) => {
+    if (order.status === "approved") {
+      Alert.alert(order.code, "Mark this purchase order as delivered?", [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Mark Delivered",
+          onPress: () => handleOrderAction(order, "deliver"),
+        },
+      ]);
+    } else if (order.status === "pending" && canApprove) {
+      handleReview(order);
+    }
+  };
+
+  const handleInvoicePress = (inv: Invoice) => {
+    if (!canMarkPaid || inv.status === "paid") return;
+    Alert.alert(
+      `${inv.invoiceNumber} · ${inv.partyName}`,
+      `Mark ${formatMoney(inv.total)} as paid?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Mark Paid",
+          onPress: async () => {
+            try {
+              await apiRequest(`/finance/invoices/${inv.id}/paid`, {
+                method: "POST",
+              });
+              await loadFinance();
+            } catch (err) {
+              Alert.alert(
+                "Update failed",
+                err instanceof Error ? err.message : "Could not mark paid"
+              );
+            }
+          },
+        },
+      ]
+    );
   };
 
   return (
@@ -93,6 +174,15 @@ export default function FinanceScreen() {
         className="flex-1 bg-surface"
         contentContainerClassName="px-5 pt-2 pb-8 gap-6"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadFinance();
+            }}
+          />
+        }
       >
         <SiteCoreHeader />
 
@@ -103,7 +193,10 @@ export default function FinanceScreen() {
           </Text>
           <Pressable
             onPress={() =>
-              Alert.alert("New Purchase Order", "Create PO modal.")
+              Alert.alert(
+                "New PO / Invoice",
+                "Use /api/finance/orders or /api/finance/invoices to create records."
+              )
             }
             accessibilityLabel="New purchase order"
             className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal active:bg-surface-tonal-hover"
@@ -123,10 +216,17 @@ export default function FinanceScreen() {
           >
             {(
               [
-                { id: "approvals", label: `Approvals (${approvals.length})` },
-                { id: "orders", label: "Orders" },
-                { id: "invoices", label: "Invoices" },
-              ] as const
+                ...(canApprove
+                  ? [
+                      {
+                        id: "approvals" as const,
+                        label: `Approvals (${pendingOrders.length})`,
+                      },
+                    ]
+                  : []),
+                { id: "orders" as const, label: "Orders" },
+                { id: "invoices" as const, label: "Invoices" },
+              ]
             ).map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -153,141 +253,173 @@ export default function FinanceScreen() {
             })}
           </View>
 
-          {activeTab === "approvals" && (
-            <View>
-              {approvals.length === 0 ? (
-                <Text className="py-4 font-sans text-[13px] text-on-surface-muted">
-                  All purchase orders reviewed.
-                </Text>
-              ) : (
-                approvals.map((item) => (
-                  <View key={item.id}>
-                    <View className="flex-row items-center justify-between gap-3 py-4">
-                      <View className="flex-1 gap-0.5">
-                        <Text
-                          numberOfLines={1}
-                          className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface"
-                        >
-                          {item.title}
-                        </Text>
-                        <Text
-                          numberOfLines={1}
-                          className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {item.meta}
-                        </Text>
+          {loading ? (
+            <View className="items-center py-10">
+              <ActivityIndicator color="#09090B" />
+            </View>
+          ) : (
+            <>
+              {activeTab === "approvals" && (
+                <View>
+                  {pendingOrders.length === 0 ? (
+                    <Text className="py-4 font-sans text-[13px] text-on-surface-muted">
+                      All purchase orders reviewed.
+                    </Text>
+                  ) : (
+                    pendingOrders.map((item) => (
+                      <View key={item.id}>
+                        <View className="flex-row items-center justify-between gap-3 py-4">
+                          <View className="flex-1 gap-0.5">
+                            <Text
+                              numberOfLines={1}
+                              className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface"
+                            >
+                              {item.code} · {item.vendor.name}
+                            </Text>
+                            <Text
+                              numberOfLines={1}
+                              className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
+                              style={{ fontVariant: ["tabular-nums"] }}
+                            >
+                              {formatMoney(item.totalAmount)} · {item.project.name}
+                            </Text>
+                          </View>
+                          <Pressable
+                            onPress={() => handleReview(item)}
+                            className="rounded-full bg-primary px-3.5 py-1.5 active:opacity-85"
+                          >
+                            <Text className="font-medium text-[13px] leading-4 tracking-[-0.01em] text-on-primary">
+                              Review
+                            </Text>
+                          </Pressable>
+                        </View>
+                        <HairlineDivider />
                       </View>
-                      <Pressable
-                        onPress={() => handleReview(item)}
-                        className="rounded-full bg-primary px-3.5 py-1.5 active:opacity-85"
-                      >
-                        <Text className="font-medium text-[13px] leading-4 tracking-[-0.01em] text-on-primary">
-                          Review
-                        </Text>
-                      </Pressable>
-                    </View>
-                    <HairlineDivider />
+                    ))
+                  )}
+
+                  {/* Recent Settled Ledger */}
+                  <View className="gap-1 pt-6">
+                    <Text className="font-semibold text-[15px] leading-5 tracking-[-0.02em] text-on-surface">
+                      Recent Ledger
+                    </Text>
+                    {paidInvoices.length === 0 ? (
+                      <Text className="py-3 font-sans text-[13px] text-on-surface-muted">
+                        No settled invoices yet.
+                      </Text>
+                    ) : (
+                      <View>
+                        {paidInvoices.map((item, idx) => (
+                          <View key={item.id}>
+                            <View className="flex-row items-center justify-between gap-3 py-3.5">
+                              <View className="flex-1 gap-0.5">
+                                <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
+                                  {item.invoiceNumber} · {item.partyName}
+                                </Text>
+                                <Text
+                                  className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
+                                  style={{ fontVariant: ["tabular-nums"] }}
+                                >
+                                  Paid · {item.project.code}
+                                </Text>
+                              </View>
+                              <Text
+                                className="font-medium text-[15px] leading-5 text-on-surface"
+                                style={{ fontVariant: ["tabular-nums"] }}
+                              >
+                                {formatMoney(item.total)}
+                              </Text>
+                            </View>
+                            {idx < paidInvoices.length - 1 && <HairlineDivider />}
+                          </View>
+                        ))}
+                      </View>
+                    )}
                   </View>
-                ))
+                </View>
               )}
 
-              {/* Recent Settled Ledger */}
-              <View className="pt-6 gap-1">
-                <Text className="font-semibold text-[15px] leading-5 tracking-[-0.02em] text-on-surface">
-                  Recent Ledger
-                </Text>
+              {activeTab === "orders" && (
                 <View>
-                  {RECENT_LEDGER.map((item, idx) => (
-                    <View key={item.id}>
-                      <View className="flex-row items-center justify-between gap-3 py-3.5">
-                        <View className="flex-1 gap-0.5">
-                          <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
-                            {item.title}
-                          </Text>
+                  {orders.length === 0 ? (
+                    <Text className="py-6 font-sans text-[13px] text-on-surface-muted">
+                      No purchase orders yet.
+                    </Text>
+                  ) : (
+                    orders.map((order, idx) => (
+                      <View key={order.id}>
+                        <Pressable
+                          onPress={() => handleOrderPress(order)}
+                          className="flex-row items-center justify-between gap-3 py-4 active:opacity-75"
+                        >
+                          <View className="flex-1 gap-0.5">
+                            <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
+                              {order.code} · {order.vendor.name}
+                            </Text>
+                            <Text
+                              className="font-sans text-[13px] leading-[18px] text-on-surface-muted capitalize"
+                              style={{ fontVariant: ["tabular-nums"] }}
+                            >
+                              {order.status} · {order.project.code}
+                            </Text>
+                          </View>
+                          <View className="flex-row items-center gap-1.5">
+                            {order.status === "pending" && (
+                              <View className="h-1.5 w-1.5 rounded-full bg-accent" />
+                            )}
+                            <Text
+                              className="font-medium text-[15px] leading-5 text-on-surface"
+                              style={{ fontVariant: ["tabular-nums"] }}
+                            >
+                              {formatMoney(order.totalAmount)}
+                            </Text>
+                          </View>
+                        </Pressable>
+                        {idx < orders.length - 1 && <HairlineDivider />}
+                      </View>
+                    ))
+                  )}
+                </View>
+              )}
+
+              {activeTab === "invoices" && (
+                <View>
+                  {invoices.length === 0 ? (
+                    <Text className="py-6 font-sans text-[13px] text-on-surface-muted">
+                      No invoices yet.
+                    </Text>
+                  ) : (
+                    invoices.map((inv, idx) => (
+                      <View key={inv.id}>
+                        <Pressable
+                          onPress={() => handleInvoicePress(inv)}
+                          className="flex-row items-center justify-between gap-3 py-4 active:opacity-75"
+                        >
+                          <View className="flex-1 gap-0.5">
+                            <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
+                              {inv.invoiceNumber} · {inv.partyName}
+                            </Text>
+                            <Text
+                              className="font-sans text-[13px] leading-[18px] text-on-surface-muted capitalize"
+                              style={{ fontVariant: ["tabular-nums"] }}
+                            >
+                              {inv.status} · {inv.project.code}
+                            </Text>
+                          </View>
                           <Text
-                            className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
+                            className="font-medium text-[15px] leading-5 text-on-surface"
                             style={{ fontVariant: ["tabular-nums"] }}
                           >
-                            {item.meta}
+                            {formatMoney(inv.total)}
                           </Text>
-                        </View>
-                        <Text
-                          className="font-medium text-[15px] leading-5 text-on-surface"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {item.amount}
-                        </Text>
+                        </Pressable>
+                        {idx < invoices.length - 1 && <HairlineDivider />}
                       </View>
-                      {idx < RECENT_LEDGER.length - 1 && <HairlineDivider />}
-                    </View>
-                  ))}
+                    ))
+                  )}
                 </View>
-              </View>
-            </View>
-          )}
-
-          {activeTab === "orders" && (
-            <View>
-              {ORDERS.map((order, idx) => (
-                <View key={order.id}>
-                  <View className="flex-row items-center justify-between gap-3 py-4">
-                    <View className="flex-1 gap-0.5">
-                      <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
-                        {order.title}
-                      </Text>
-                      <Text
-                        className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {order.meta}
-                      </Text>
-                    </View>
-                    <View className="flex-row items-center gap-1.5">
-                      {order.pending && (
-                        <View className="h-1.5 w-1.5 rounded-full bg-accent" />
-                      )}
-                      <Text
-                        className="font-medium text-[15px] leading-5 text-on-surface"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {order.amount}
-                      </Text>
-                    </View>
-                  </View>
-                  {idx < ORDERS.length - 1 && <HairlineDivider />}
-                </View>
-              ))}
-            </View>
-          )}
-
-          {activeTab === "invoices" && (
-            <View>
-              {RECENT_LEDGER.map((inv, idx) => (
-                <View key={inv.id}>
-                  <View className="flex-row items-center justify-between gap-3 py-4">
-                    <View className="flex-1 gap-0.5">
-                      <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
-                        {inv.title}
-                      </Text>
-                      <Text
-                        className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {inv.meta}
-                      </Text>
-                    </View>
-                    <Text
-                      className="font-medium text-[15px] leading-5 text-on-surface"
-                      style={{ fontVariant: ["tabular-nums"] }}
-                    >
-                      {inv.amount}
-                    </Text>
-                  </View>
-                  {idx < RECENT_LEDGER.length - 1 && <HairlineDivider />}
-                </View>
-              ))}
-            </View>
+              )}
+            </>
           )}
         </View>
       </ScrollView>

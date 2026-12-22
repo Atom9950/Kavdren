@@ -1,69 +1,158 @@
-import React from "react";
-import { StyleSheet } from "react-native";
-import { Tabs } from "expo-router";
-import { Home, Building2, Package, CreditCard } from "lucide-react-native";
+import React, { useState } from "react";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Tabs, useRouter } from "expo-router";
+import {
+  AlertCircle,
+  Building2,
+  CreditCard,
+  FileText,
+  Home,
+  Package,
+  Plus,
+} from "lucide-react-native";
+import { useAuth } from "../../contexts/AuthContext";
+import { HairlineDivider } from "../../components/HairlineDivider";
 
 export default function TabLayout() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const role = user?.role;
+
+  const canSeeSites = role !== "accounts";
+  const canSeeFinance = role !== "site_store";
+  const [menuOpen, setMenuOpen] = useState(false);
+
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: "#09090B",
-        tabBarInactiveTintColor: "#A1A1AA",
-        tabBarStyle: {
-          backgroundColor: "#FFFFFF",
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: "#E4E4E7",
-          height: 68,
-          paddingTop: 8,
-          paddingBottom: 12,
-          elevation: 0,
-        },
-        tabBarLabelStyle: {
-          fontFamily: "Inter_500Medium",
-          fontSize: 12,
-          lineHeight: 14,
-          marginTop: 2,
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: "Home",
-          tabBarIcon: ({ color }) => (
-            <Home size={20} color={color} strokeWidth={1.5} />
-          ),
+    <>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: "#09090B",
+          tabBarInactiveTintColor: "#A1A1AA",
+          tabBarStyle: {
+            backgroundColor: "#FFFFFF",
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: "#E4E4E7",
+            height: 68,
+            paddingTop: 8,
+            paddingBottom: 12,
+            elevation: 0,
+          },
+          tabBarLabelStyle: {
+            fontFamily: "Inter_500Medium",
+            fontSize: 12,
+            lineHeight: 14,
+            marginTop: 2,
+          },
         }}
-      />
-      <Tabs.Screen
-        name="sites"
-        options={{
-          title: "Sites",
-          tabBarIcon: ({ color }) => (
-            <Building2 size={20} color={color} strokeWidth={1.5} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="stock"
-        options={{
-          title: "Stock",
-          tabBarIcon: ({ color }) => (
-            <Package size={20} color={color} strokeWidth={1.5} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="finance"
-        options={{
-          title: "Finance",
-          tabBarIcon: ({ color }) => (
-            <CreditCard size={20} color={color} strokeWidth={1.5} />
-          ),
-        }}
-      />
-    </Tabs>
+      >
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: "Home",
+            tabBarIcon: ({ color }) => (
+              <Home size={20} color={color} strokeWidth={1.5} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="sites"
+          options={{
+            title: "Sites",
+            href: canSeeSites ? undefined : null,
+            tabBarIcon: ({ color }) => (
+              <Building2 size={20} color={color} strokeWidth={1.5} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="create-action"
+          options={{
+            title: "",
+            tabBarLabel: () => null,
+            tabBarButton: () => (
+              <View className="flex-1 items-center justify-center">
+                <Pressable
+                  onPress={() => setMenuOpen(true)}
+                  accessibilityLabel="Quick add"
+                  className="h-8 w-8 items-center justify-center rounded-full bg-primary active:opacity-85"
+                >
+                  <Plus size={18} color="#FFFFFF" strokeWidth={1.5} />
+                </Pressable>
+              </View>
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="stock"
+          options={{
+            title: "Stock",
+            tabBarIcon: ({ color }) => (
+              <Package size={20} color={color} strokeWidth={1.5} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="finance"
+          options={{
+            title: "Finance",
+            href: canSeeFinance ? undefined : null,
+            tabBarIcon: ({ color }) => (
+              <CreditCard size={20} color={color} strokeWidth={1.5} />
+            ),
+          }}
+        />
+      </Tabs>
+
+      {/* Dock "+" Dropdown Menu */}
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
+      >
+        <Pressable
+          onPress={() => setMenuOpen(false)}
+          className="flex-1 justify-end bg-black/20 px-5 pb-24"
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            className="w-60 self-center overflow-hidden rounded-2xl bg-surface"
+            style={{
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: "#E4E4E7",
+            }}
+          >
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/new-daily-log");
+              }}
+              className="flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-tonal"
+            >
+              <FileText size={18} color="#09090B" strokeWidth={1.5} />
+              <Text className="font-medium text-[15px] text-on-surface">
+                Add Daily Log
+              </Text>
+            </Pressable>
+
+            <HairlineDivider />
+
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/new-issue");
+              }}
+              className="flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-tonal"
+            >
+              <AlertCircle size={18} color="#09090B" strokeWidth={1.5} />
+              <Text className="font-medium text-[15px] text-on-surface">
+                Report Issue
+              </Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
-

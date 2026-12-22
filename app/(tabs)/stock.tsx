@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,126 +11,161 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Plus, Search } from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
+import { useAuth } from "../../contexts/AuthContext";
+import { apiRequest } from "../../lib/api";
 
 type StockTab = "all" | "low" | "requests";
 
-interface StockItem {
+interface InventoryItem {
   id: string;
+  sku: string;
   name: string;
-  locationSku: string;
-  quantityLabel: string;
-  isLow?: boolean;
+  location: string;
+  unit: string;
+  quantity: number;
+  minThreshold: number;
 }
 
-interface RequestItem {
+interface MaterialRequest {
   id: string;
-  title: string;
-  meta: string;
-  quantityLabel: string;
+  code: string;
+  status: "pending" | "approved" | "rejected" | "issued";
+  project: { id: string; name: string; code: string };
+  requestedBy: { id: string; name: string };
+  items: { id: string; quantity: number; inventoryItem: InventoryItem }[];
 }
-
-const ALL_STOCK: StockItem[] = [
-  {
-    id: "s1",
-    name: "OPC 53 Grade Cement",
-    locationSku: "Central Store · SKU-104",
-    quantityLabel: "420 bags",
-  },
-  {
-    id: "s2",
-    name: "TMT Rebar 16mm Fe-550D",
-    locationSku: "North Yard · SKU-208",
-    quantityLabel: "85 tons · Low",
-    isLow: true,
-  },
-  {
-    id: "s3",
-    name: "River Sand (Washed)",
-    locationSku: "Tower B Bay · SKU-119",
-    quantityLabel: "64 m³",
-  },
-  {
-    id: "s4",
-    name: "AAC Blocks 200mm",
-    locationSku: "Block A Store · SKU-312",
-    quantityLabel: "140 pcs · Low",
-    isLow: true,
-  },
-  {
-    id: "s5",
-    name: "20mm Crushed Aggregate",
-    locationSku: "Central Store · SKU-125",
-    quantityLabel: "112 tons",
-  },
-  {
-    id: "s6",
-    name: "8mm Steel Stirrups",
-    locationSku: "North Block · SKU-214",
-    quantityLabel: "18 bdl · Low",
-    isLow: true,
-  },
-  {
-    id: "s7",
-    name: "Waterproofing Membrane",
-    locationSku: "Tower B Bay · SKU-402",
-    quantityLabel: "36 rolls",
-  },
-];
-
-const REQUESTS: RequestItem[] = [
-  {
-    id: "r1",
-    title: "Cement & Rebar — Tower B",
-    meta: "MR-204 · Rahul · Pending",
-    quantityLabel: "180 bags",
-  },
-  {
-    id: "r2",
-    title: "Steel Stirrups — North Block",
-    meta: "MR-201 · Suresh · Pending",
-    quantityLabel: "40 bdl",
-  },
-  {
-    id: "r3",
-    title: "AAC Blocks 200mm — Block A",
-    meta: "MR-199 · Vikram · Approved",
-    quantityLabel: "600 pcs",
-  },
-  {
-    id: "r4",
-    title: "Binding Wire — Tower B",
-    meta: "MR-197 · Rahul · In Transit",
-    quantityLabel: "25 coils",
-  },
-];
 
 export default function StockScreen() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const canEditStock = user?.role !== "accounts";
+  const canApprove = user?.role === "admin" || user?.role === "manager";
+
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [requests, setRequests] = useState<MaterialRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<StockTab>("all");
   const [query, setQuery] = useState("");
 
+  const loadData = useCallback(async () => {
+    try {
+      const [stockRes, reqRes] = await Promise.all([
+        apiRequest<{ items: InventoryItem[] }>("/inventory"),
+        apiRequest<{ requests: MaterialRequest[] }>("/inventory/requests"),
+      ]);
+      setItems(stockRes.items);
+      setRequests(reqRes.requests);
+    } catch (err) {
+      Alert.alert(
+        "Failed to load stock",
+        err instanceof Error ? err.message : "Could not fetch inventory"
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
+  const lowItems = useMemo(
+    () => items.filter((item) => item.quantity <= item.minThreshold),
+    [items]
+  );
+
   const filteredStock = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const base =
-      activeTab === "low" ? ALL_STOCK.filter((item) => item.isLow) : ALL_STOCK;
+    const base = activeTab === "low" ? lowItems : items;
     if (!q) return base;
     return base.filter(
       (item) =>
         item.name.toLowerCase().includes(q) ||
-        item.locationSku.toLowerCase().includes(q)
+        item.sku.toLowerCase().includes(q) ||
+        item.location.toLowerCase().includes(q)
     );
-  }, [activeTab, query]);
+  }, [activeTab, items, lowItems, query]);
 
   const filteredRequests = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return REQUESTS;
-    return REQUESTS.filter(
+    if (!q) return requests;
+    return requests.filter(
       (req) =>
-        req.title.toLowerCase().includes(q) || req.meta.toLowerCase().includes(q)
+        req.code.toLowerCase().includes(q) ||
+        req.project.name.toLowerCase().includes(q) ||
+        req.requestedBy.name.toLowerCase().includes(q)
     );
-  }, [query]);
+  }, [requests, query]);
+
+  const handleAddStock = async (item: InventoryItem, amount: number) => {
+    try {
+      await apiRequest(`/inventory/${item.id}/add-stock`, {
+        method: "POST",
+        body: JSON.stringify({ quantity: amount }),
+      });
+      await loadData();
+    } catch (err) {
+      Alert.alert(
+        "Update failed",
+        err instanceof Error ? err.message : "Could not add stock"
+      );
+    }
+  };
+
+  const handleStockPress = (item: InventoryItem) => {
+    if (!canEditStock) return;
+    Alert.alert(
+      item.name,
+      `Current: ${item.quantity} ${item.unit} · ${item.location}`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: `+10 ${item.unit}`, onPress: () => handleAddStock(item, 10) },
+        { text: `+50 ${item.unit}`, onPress: () => handleAddStock(item, 50) },
+        { text: `+100 ${item.unit}`, onPress: () => handleAddStock(item, 100) },
+      ]
+    );
+  };
+
+  const handleRequestAction = async (
+    req: MaterialRequest,
+    action: "approve" | "reject"
+  ) => {
+    try {
+      await apiRequest(`/inventory/requests/${req.id}/${action}`, {
+        method: "POST",
+      });
+      await loadData();
+    } catch (err) {
+      Alert.alert(
+        "Action failed",
+        err instanceof Error ? err.message : `Could not ${action} request`
+      );
+    }
+  };
+
+  const handleRequestPress = (req: MaterialRequest) => {
+    if (!canApprove || req.status !== "pending") return;
+    Alert.alert(req.code, `${req.project.name} · ${req.requestedBy.name}`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Reject",
+        style: "destructive",
+        onPress: () => handleRequestAction(req, "reject"),
+      },
+      {
+        text: "Approve",
+        onPress: () => handleRequestAction(req, "approve"),
+      },
+    ]);
+  };
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-surface">
@@ -137,6 +174,15 @@ export default function StockScreen() {
         contentContainerClassName="px-5 pt-2 pb-8 gap-6"
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadData();
+            }}
+          />
+        }
       >
         {/* Top Bar */}
         <SiteCoreHeader />
@@ -146,15 +192,15 @@ export default function StockScreen() {
           <Text className="font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
             Inventory
           </Text>
-          <Pressable
-            onPress={() =>
-              Alert.alert("Add Material", "New material entry modal.")
-            }
-            accessibilityLabel="Add material"
-            className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal active:bg-surface-tonal-hover"
-          >
-            <Plus size={16} color="#09090B" strokeWidth={1.5} />
-          </Pressable>
+          {canEditStock && (
+            <Pressable
+              onPress={() => router.push("/new-material")}
+              accessibilityLabel="Add material"
+              className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal active:bg-surface-tonal-hover"
+            >
+              <Plus size={16} color="#09090B" strokeWidth={1.5} />
+            </Pressable>
+          )}
         </View>
 
         {/* 2. Tonal Pill Search Bar */}
@@ -181,8 +227,8 @@ export default function StockScreen() {
             {(
               [
                 { id: "all", label: "All Stock" },
-                { id: "low", label: "Low (3)" },
-                { id: "requests", label: "Requests (4)" },
+                { id: "low", label: `Low (${lowItems.length})` },
+                { id: "requests", label: `Requests (${requests.length})` },
               ] as const
             ).map((tab) => {
               const isActive = activeTab === tab.id;
@@ -210,65 +256,98 @@ export default function StockScreen() {
             })}
           </View>
 
-          {activeTab === "requests" ? (
-            <View>
-              {filteredRequests.map((req, idx) => (
-                <View key={req.id}>
-                  <View className="flex-row items-center justify-between gap-3 py-3.5">
-                    <View className="flex-1 gap-0.5">
-                      <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
-                        {req.title}
-                      </Text>
-                      <Text
-                        className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {req.meta}
-                      </Text>
-                    </View>
-                    <Text
-                      className="font-medium text-[15px] leading-5 text-on-surface"
-                      style={{ fontVariant: ["tabular-nums"] }}
-                    >
-                      {req.quantityLabel}
-                    </Text>
-                  </View>
-                  {idx < filteredRequests.length - 1 && <HairlineDivider />}
-                </View>
-              ))}
+          {loading ? (
+            <View className="items-center py-10">
+              <ActivityIndicator color="#09090B" />
             </View>
+          ) : activeTab === "requests" ? (
+            filteredRequests.length === 0 ? (
+              <Text className="py-6 font-sans text-[13px] text-on-surface-muted">
+                No material requests yet.
+              </Text>
+            ) : (
+              <View>
+                {filteredRequests.map((req, idx) => {
+                  const firstItem = req.items[0];
+                  const qtyLabel = firstItem
+                    ? `${firstItem.quantity} ${firstItem.inventoryItem.unit}`
+                    : `${req.items.length} items`;
+
+                  return (
+                    <View key={req.id}>
+                      <Pressable
+                        onPress={() => handleRequestPress(req)}
+                        className="flex-row items-center justify-between gap-3 py-3.5 active:opacity-75"
+                      >
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
+                            {req.project.name}
+                          </Text>
+                          <Text
+                            className="font-sans text-[13px] leading-[18px] text-on-surface-muted capitalize"
+                            style={{ fontVariant: ["tabular-nums"] }}
+                          >
+                            {req.code} · {req.requestedBy.name} · {req.status}
+                          </Text>
+                        </View>
+                        <Text
+                          className="font-medium text-[15px] leading-5 text-on-surface"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {qtyLabel}
+                        </Text>
+                      </Pressable>
+                      {idx < filteredRequests.length - 1 && <HairlineDivider />}
+                    </View>
+                  );
+                })}
+              </View>
+            )
+          ) : filteredStock.length === 0 ? (
+            <Text className="py-6 font-sans text-[13px] text-on-surface-muted">
+              {items.length === 0
+                ? "No materials yet. Tap + to add stock."
+                : "No materials match this filter."}
+            </Text>
           ) : (
             <View>
-              {filteredStock.map((item, idx) => (
-                <View key={item.id}>
-                  <View className="flex-row items-center justify-between gap-3 py-3.5">
-                    <View className="flex-1 gap-0.5">
-                      <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
-                        {item.name}
-                      </Text>
-                      <Text
-                        className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {item.locationSku}
-                      </Text>
-                    </View>
+              {filteredStock.map((item, idx) => {
+                const isLow = item.quantity <= item.minThreshold;
+                return (
+                  <View key={item.id}>
+                    <Pressable
+                      onPress={() => handleStockPress(item)}
+                      className="flex-row items-center justify-between gap-3 py-3.5 active:opacity-75"
+                    >
+                      <View className="flex-1 gap-0.5">
+                        <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
+                          {item.name}
+                        </Text>
+                        <Text
+                          className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {item.location} · {item.sku}
+                        </Text>
+                      </View>
 
-                    <View className="flex-row items-center gap-1.5">
-                      {item.isLow && (
-                        <View className="h-1.5 w-1.5 rounded-full bg-accent" />
-                      )}
-                      <Text
-                        className="font-medium text-[15px] leading-5 text-on-surface"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {item.quantityLabel}
-                      </Text>
-                    </View>
+                      <View className="flex-row items-center gap-1.5">
+                        {isLow && (
+                          <View className="h-1.5 w-1.5 rounded-full bg-accent" />
+                        )}
+                        <Text
+                          className="font-medium text-[15px] leading-5 text-on-surface"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {item.quantity} {item.unit}
+                          {isLow ? " · Low" : ""}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    {idx < filteredStock.length - 1 && <HairlineDivider />}
                   </View>
-                  {idx < filteredStock.length - 1 && <HairlineDivider />}
-                </View>
-              ))}
+                );
+              })}
             </View>
           )}
         </View>
@@ -276,4 +355,3 @@ export default function StockScreen() {
     </SafeAreaView>
   );
 }
-

@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,71 +11,78 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Plus, Search } from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
+import { useAuth } from "../../contexts/AuthContext";
+import { apiRequest } from "../../lib/api";
 
 type SiteTab = "active" | "completed";
 
-interface SiteItem {
+interface ProjectItem {
   id: string;
+  code: string;
   name: string;
-  meta: string;
-  statusLabel: string;
-  needsInspection?: boolean;
+  location: string | null;
+  status: "on_track" | "paused" | "closed";
+  phaseLabel: string | null;
+  manager: { id: string; name: string };
 }
 
-const ACTIVE_SITES: SiteItem[] = [
-  {
-    id: "s1",
-    name: "Tower B — Phase 2",
-    meta: "Arjun · 24 workers · Slab 4",
-    statusLabel: "On Track",
-  },
-  {
-    id: "s2",
-    name: "North Block — Structure",
-    meta: "Suresh · 18 workers · Formwork",
-    statusLabel: "Inspection",
-    needsInspection: true,
-  },
-  {
-    id: "s3",
-    name: "Block A — Finishing",
-    meta: "Vikram · 16 workers · MEP",
-    statusLabel: "On Track",
-  },
-];
-
-const COMPLETED_SITES: SiteItem[] = [
-  {
-    id: "c1",
-    name: "Tower A — Core & Shell",
-    meta: "Rahul · Handover Nov 28",
-    statusLabel: "Signed Off",
-  },
-  {
-    id: "c2",
-    name: "Central Store — Annex",
-    meta: "Arjun · Handover Oct 14",
-    statusLabel: "Signed Off",
-  },
-];
-
 export default function SitesScreen() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const canCreateSite = user?.role === "admin" || user?.role === "manager";
+
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<SiteTab>("active");
   const [query, setQuery] = useState("");
 
+  const loadProjects = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ projects: ProjectItem[] }>("/projects");
+      setProjects(data.projects);
+    } catch (err) {
+      Alert.alert(
+        "Failed to load sites",
+        err instanceof Error ? err.message : "Could not fetch projects"
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadProjects();
+    }, [loadProjects])
+  );
+
+  const activeList = useMemo(
+    () => projects.filter((p) => p.status !== "closed"),
+    [projects]
+  );
+  const completedList = useMemo(
+    () => projects.filter((p) => p.status === "closed"),
+    [projects]
+  );
+
   const filteredSites = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = activeTab === "active" ? ACTIVE_SITES : COMPLETED_SITES;
+    const list = activeTab === "active" ? activeList : completedList;
     if (!q) return list;
     return list.filter(
       (site) =>
         site.name.toLowerCase().includes(q) ||
-        site.meta.toLowerCase().includes(q)
+        site.code.toLowerCase().includes(q) ||
+        (site.location || "").toLowerCase().includes(q) ||
+        site.manager.name.toLowerCase().includes(q)
     );
-  }, [activeTab, query]);
+  }, [activeTab, activeList, completedList, query]);
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-surface">
@@ -82,6 +91,15 @@ export default function SitesScreen() {
         contentContainerClassName="px-5 pt-2 pb-8 gap-6"
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadProjects();
+            }}
+          />
+        }
       >
         <SiteCoreHeader />
 
@@ -90,13 +108,15 @@ export default function SitesScreen() {
           <Text className="font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
             Sites
           </Text>
-          <Pressable
-            onPress={() => Alert.alert("Add Site", "New site creation modal.")}
-            accessibilityLabel="Add site"
-            className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal active:bg-surface-tonal-hover"
-          >
-            <Plus size={16} color="#09090B" strokeWidth={1.5} />
-          </Pressable>
+          {canCreateSite && (
+            <Pressable
+              onPress={() => router.push("/new-site")}
+              accessibilityLabel="Add site"
+              className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal active:bg-surface-tonal-hover"
+            >
+              <Plus size={16} color="#09090B" strokeWidth={1.5} />
+            </Pressable>
+          )}
         </View>
 
         {/* Tonal Pill Search Bar */}
@@ -122,11 +142,8 @@ export default function SitesScreen() {
           >
             {(
               [
-                { id: "active", label: `Active (${ACTIVE_SITES.length})` },
-                {
-                  id: "completed",
-                  label: `Completed (${COMPLETED_SITES.length})`,
-                },
+                { id: "active", label: `Active (${activeList.length})` },
+                { id: "completed", label: `Closed (${completedList.length})` },
               ] as const
             ).map((tab) => {
               const isActive = activeTab === tab.id;
@@ -154,41 +171,71 @@ export default function SitesScreen() {
             })}
           </View>
 
-          <View>
-            {filteredSites.map((site, idx) => (
-              <View key={site.id}>
-                <View className="flex-row items-center justify-between gap-3 py-4">
-                  <View className="flex-1 gap-0.5">
-                    <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
-                      {site.name}
-                    </Text>
-                    <Text
-                      className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                      style={{ fontVariant: ["tabular-nums"] }}
-                    >
-                      {site.meta}
-                    </Text>
-                  </View>
+          {loading ? (
+            <View className="items-center py-10">
+              <ActivityIndicator color="#09090B" />
+            </View>
+          ) : filteredSites.length === 0 ? (
+            <Text className="py-6 font-sans text-[13px] text-on-surface-muted">
+              {projects.length === 0
+                ? "No sites yet. Tap + to create your first site."
+                : "No sites match this filter."}
+            </Text>
+          ) : (
+            <View>
+              {filteredSites.map((site, idx) => {
+                const isPaused = site.status === "paused";
+                const statusText =
+                  site.status === "closed"
+                    ? "Closed"
+                    : isPaused
+                    ? "Paused"
+                    : "On Track";
+                const metaParts = [
+                  site.code,
+                  site.manager.name,
+                  site.phaseLabel || site.location,
+                ].filter(Boolean);
 
-                  <View className="flex-row items-center gap-1.5">
-                    {site.needsInspection && (
-                      <View className="h-1.5 w-1.5 rounded-full bg-accent" />
-                    )}
-                    <Text
-                      className={`font-sans text-[13px] leading-[18px] ${
-                        site.needsInspection
-                          ? "text-on-surface"
-                          : "text-on-surface-muted"
-                      }`}
+                return (
+                  <View key={site.id}>
+                    <Pressable
+                      onPress={() => router.push(`/sites/${site.id}`)}
+                      className="flex-row items-center justify-between gap-3 py-4 active:opacity-75"
                     >
-                      {site.statusLabel}
-                    </Text>
+                      <View className="flex-1 gap-0.5">
+                        <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
+                          {site.name}
+                        </Text>
+                        <Text
+                          className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {metaParts.join(" · ")}
+                        </Text>
+                      </View>
+
+                      <View className="flex-row items-center gap-1.5">
+                        {isPaused && (
+                          <View className="h-1.5 w-1.5 rounded-full bg-accent" />
+                        )}
+                        <Text
+                          className={`font-sans text-[13px] leading-[18px] ${
+                            isPaused
+                              ? "text-on-surface"
+                              : "text-on-surface-muted"
+                          }`}
+                        >
+                          {statusText}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    {idx < filteredSites.length - 1 && <HairlineDivider />}
                   </View>
-                </View>
-                {idx < filteredSites.length - 1 && <HairlineDivider />}
-              </View>
-            ))}
-          </View>
+                );
+              })}
+            </View>
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
