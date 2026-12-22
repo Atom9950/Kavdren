@@ -65,6 +65,23 @@ router.get("/", async (req, res) => {
     include: {
       manager: { select: { id: true, name: true } },
       storeManager: { select: { id: true, name: true } },
+      dailyLogs: {
+        orderBy: { date: "desc" },
+        take: 1,
+        select: {
+          id: true,
+          date: true,
+          laborCount: true,
+          workSummary: true,
+          photoUrls: true,
+        },
+      },
+      _count: {
+        select: {
+          issues: { where: { status: { not: "resolved" } } },
+          materialRequests: { where: { status: "pending" } },
+        },
+      },
     },
     orderBy: { updatedAt: "desc" },
   });
@@ -93,6 +110,29 @@ router.get("/:id", async (req, res) => {
       },
       issues: {
         include: { reportedBy: { select: { id: true, name: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      },
+      materialRequests: {
+        include: {
+          requestedBy: { select: { id: true, name: true } },
+          items: {
+            include: {
+              inventoryItem: { select: { id: true, name: true, unit: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      },
+      purchaseOrders: {
+        include: {
+          vendor: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      },
+      invoices: {
         orderBy: { createdAt: "desc" },
         take: 25,
       },

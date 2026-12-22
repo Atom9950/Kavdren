@@ -23,6 +23,7 @@ import {
   Sun,
 } from "lucide-react-native";
 import { apiRequest } from "../lib/api";
+import { uploadImagesToCloudinary } from "../lib/cloudinary";
 
 type WeatherType = "sun" | "cloud" | "rain";
 
@@ -65,11 +66,16 @@ export default function NewDailyLogScreen() {
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      quality: 0.8,
+      quality: 0.7,
+      base64: true,
     });
 
-    if (!result.canceled && result.assets[0]?.uri) {
-      setPhotos((prev) => [...prev, result.assets[0].uri]);
+    const asset = result.assets?.[0];
+    if (!result.canceled && asset?.uri) {
+      const imageSource = asset.base64
+        ? `data:${asset.mimeType || "image/jpeg"};base64,${asset.base64}`
+        : asset.uri;
+      setPhotos((prev) => [...prev, imageSource]);
     }
   };
 
@@ -86,6 +92,7 @@ export default function NewDailyLogScreen() {
 
     setSubmitting(true);
     try {
+      const uploadedPhotoUrls = await uploadImagesToCloudinary(photos);
       await apiRequest("/projects/daily-logs", {
         method: "POST",
         body: JSON.stringify({
@@ -93,7 +100,7 @@ export default function NewDailyLogScreen() {
           laborCount,
           weather,
           workSummary: summary.trim(),
-          photoUrls: photos,
+          photoUrls: uploadedPhotoUrls,
         }),
       });
       Alert.alert(

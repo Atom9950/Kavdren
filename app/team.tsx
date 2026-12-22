@@ -86,9 +86,7 @@ export default function TeamScreen() {
           u.role === "site_store") ||
         (activeTab === "managers" &&
           u.status === "active" &&
-          (u.role === "admin" ||
-            u.role === "manager" ||
-            u.role === "accounts"));
+          u.role === "manager");
 
       if (!matchesTab) return false;
       if (!q) return true;
@@ -242,8 +240,8 @@ export default function TeamScreen() {
             {(
               [
                 { id: "all", label: `All (${users.length})` },
-                { id: "managers", label: "Managers" },
-                { id: "site", label: "Site" },
+                { id: "managers", label: "Site Manager" },
+                { id: "site", label: "Store Manager" },
                 { id: "revoked", label: "Revoked" },
               ] as const
             ).map((tab) => {
