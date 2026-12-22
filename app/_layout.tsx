@@ -61,6 +61,14 @@ function RootNavigator() {
       <Stack.Screen name="activate" />
       <Stack.Screen name="setup" />
       <Stack.Screen name="reset-password" />
+      <Stack.Screen name="team" />
+      <Stack.Screen
+        name="invite-member"
+        options={{
+          presentation: "modal",
+          animation: "slide_from_bottom",
+        }}
+      />
       <Stack.Screen
         name="new-daily-log"
         options={{

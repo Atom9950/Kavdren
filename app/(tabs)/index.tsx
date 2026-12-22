@@ -78,9 +78,6 @@ export default function HomeScreen() {
           onPressNotifications={() =>
             Alert.alert("Notifications", "All site alerts are up to date.")
           }
-          onPressProfile={() =>
-            Alert.alert("Arjun Kumar", "Project Manager · SiteCore")
-          }
         />
 
         {/* 2. Clean Editorial Header */}

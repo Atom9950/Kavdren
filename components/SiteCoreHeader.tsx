@@ -1,6 +1,7 @@
 import React from "react";
 import { Alert, Pressable, Text, View } from "react-native";
-import { Bell } from "lucide-react-native";
+import { useRouter } from "expo-router";
+import { Bell, Users } from "lucide-react-native";
 import { KavdrenLogo } from "./KavdrenLogo";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -27,6 +28,7 @@ export function SiteCoreHeader({
   onPressProfile,
   initials,
 }: SiteCoreHeaderProps) {
+  const router = useRouter();
   const { user, signOut } = useAuth();
   const displayInitials = initials || getInitials(user?.name);
 
@@ -35,13 +37,19 @@ export function SiteCoreHeader({
       onPressProfile();
       return;
     }
+
+    const actions = [
+      ...(user?.role === "admin"
+        ? [{ text: "Team & Access", onPress: () => router.push("/team") }]
+        : []),
+      { text: "Sign Out", style: "destructive" as const, onPress: () => signOut() },
+      { text: "Close", style: "cancel" as const },
+    ];
+
     Alert.alert(
       user?.name || "Kavdren User",
       user ? `${user.email} · ${user.role}` : "Workspace Member",
-      [
-        { text: "Close", style: "cancel" },
-        { text: "Sign Out", style: "destructive", onPress: () => signOut() },
-      ]
+      actions
     );
   };
 
@@ -55,7 +63,17 @@ export function SiteCoreHeader({
         <KavdrenLogo size={24} />
       </Pressable>
 
-      <View className="flex-row items-center gap-3">
+      <View className="flex-row items-center gap-2">
+        {user?.role === "admin" && (
+          <Pressable
+            onPress={() => router.push("/team")}
+            accessibilityLabel="Team and Access"
+            className="h-9 w-9 items-center justify-center rounded-full active:bg-surface-tonal"
+          >
+            <Users size={20} color="#09090B" strokeWidth={1.5} />
+          </Pressable>
+        )}
+
         <Pressable
           onPress={onPressNotifications}
           accessibilityLabel="Notifications"
