@@ -83,6 +83,7 @@ model User {
   resetTokens        PasswordResetToken[]  @relation("ResetTarget")
   issuedResetTokens  PasswordResetToken[]  @relation("ResetIssuer")
   managedProjects    Project[]             @relation("ProjectManager")
+  storeProjects      Project[]             @relation("ProjectStoreManager")
   dailyLogs          DailyProgressReport[]
   reportedIssues     IssueReport[]
   materialRequests   MaterialRequest[]     @relation("RequestedBy")
@@ -160,6 +161,8 @@ model Project {
   photoUrls        String[]      @default([]) @map("photo_urls")
   managerId        String        @map("manager_id") @db.Uuid
   manager          User          @relation("ProjectManager", fields: [managerId], references: [id])
+  storeManagerId   String?       @map("store_manager_id") @db.Uuid
+  storeManager     User?         @relation("ProjectStoreManager", fields: [storeManagerId], references: [id])
   startDate        DateTime      @default(now()) @map("start_date") @db.Timestamptz(6)
   endDate          DateTime?     @map("end_date") @db.Timestamptz(6)
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)

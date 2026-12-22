@@ -39,27 +39,32 @@ export default function SiteInfoScreen() {
   const { user } = useAuth();
   const existing = getSiteDraft();
 
-  const [managers, setManagers] = useState<ManagerOption[]>([]);
+  const [allUsers, setAllUsers] = useState<ManagerOption[]>([]);
   const [managerId, setManagerId] = useState(
     existing?.managerId || user?.id || ""
   );
-  const [managerMenuOpen, setManagerMenuOpen] = useState(false);
+  const [storeManagerId, setStoreManagerId] = useState(
+    existing?.storeManagerId || ""
+  );
+  const [managerMenuOpen, setManagerMenuOpen] = useState<
+    "site" | "store" | null
+  >(null);
 
   useFocusEffect(
     useCallback(() => {
       apiRequest<{ users: ManagerOption[] }>("/users")
         .then((res) => {
-          const eligible = res.users.filter(
-            (u) =>
-              u.status === "active" &&
-              (u.role === "manager" ||
-                u.role === "admin" ||
-                u.role === "site_store")
-          );
-          setManagers(eligible);
+          setAllUsers(res.users.filter((u) => u.status === "active"));
         })
         .catch(() => {});
     }, [])
+  );
+
+  const siteManagers = allUsers.filter(
+    (u) => u.role === "manager" || u.role === "admin"
+  );
+  const storeManagers = allUsers.filter(
+    (u) => u.role === "site_store" || u.role === "manager" || u.role === "admin"
   );
 
   const [name, setName] = useState(existing?.name || "");
@@ -120,6 +125,7 @@ export default function SiteInfoScreen() {
       workersRecruited: workersRecruited.trim(),
       workerBatchName: workerBatchName.trim(),
       managerId: managerId || user?.id || "",
+      storeManagerId,
       photoUrls: photos,
     });
 
@@ -344,24 +350,50 @@ export default function SiteInfoScreen() {
               </View>
             </View>
 
-            {/* Site Manager Select Dropdown */}
-            <View className="gap-1">
-              <Text className="font-medium text-[13px] text-on-surface">
-                Site Manager
-              </Text>
-              <Pressable
-                onPress={() => {
-                  if (managers.length > 0) setManagerMenuOpen(true);
-                }}
-                className="flex-row items-center justify-between rounded-2xl bg-surface-tonal px-4 py-3.5 active:bg-surface-tonal-hover"
-              >
-                <Text className="font-medium text-[15px] text-on-surface-tonal">
-                  {managers.find((m) => m.id === managerId)?.name ||
-                    user?.name ||
-                    "Select site manager"}
+            {/* Site Manager & Store Manager Select Dropdowns */}
+            <View className="flex-row gap-3">
+              <View className="flex-1 gap-1">
+                <Text className="font-medium text-[13px] text-on-surface">
+                  Site Manager
                 </Text>
-                <ChevronDown size={16} color="#09090B" strokeWidth={1.5} />
-              </Pressable>
+                <Pressable
+                  onPress={() => {
+                    if (siteManagers.length > 0) setManagerMenuOpen("site");
+                  }}
+                  className="flex-row items-center justify-between rounded-2xl bg-surface-tonal px-4 py-3.5 active:bg-surface-tonal-hover"
+                >
+                  <Text
+                    numberOfLines={1}
+                    className="flex-1 font-medium text-[15px] text-on-surface-tonal"
+                  >
+                    {siteManagers.find((m) => m.id === managerId)?.name ||
+                      user?.name ||
+                      "Select"}
+                  </Text>
+                  <ChevronDown size={16} color="#09090B" strokeWidth={1.5} />
+                </Pressable>
+              </View>
+
+              <View className="flex-1 gap-1">
+                <Text className="font-medium text-[13px] text-on-surface">
+                  Store Manager
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    if (storeManagers.length > 0) setManagerMenuOpen("store");
+                  }}
+                  className="flex-row items-center justify-between rounded-2xl bg-surface-tonal px-4 py-3.5 active:bg-surface-tonal-hover"
+                >
+                  <Text
+                    numberOfLines={1}
+                    className="flex-1 font-medium text-[15px] text-on-surface-tonal"
+                  >
+                    {storeManagers.find((m) => m.id === storeManagerId)?.name ||
+                      "Optional"}
+                  </Text>
+                  <ChevronDown size={16} color="#09090B" strokeWidth={1.5} />
+                </Pressable>
+              </View>
             </View>
 
             {/* Site Photos Upload */}
@@ -423,15 +455,15 @@ export default function SiteInfoScreen() {
         </View>
       </KeyboardAvoidingView>
 
-      {/* Site Manager Select Modal */}
+      {/* Site / Store Manager Select Modal */}
       <Modal
-        visible={managerMenuOpen}
+        visible={managerMenuOpen !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setManagerMenuOpen(false)}
+        onRequestClose={() => setManagerMenuOpen(null)}
       >
         <Pressable
-          onPress={() => setManagerMenuOpen(false)}
+          onPress={() => setManagerMenuOpen(null)}
           className="flex-1 justify-end bg-black/20 px-5 pb-10"
         >
           <Pressable
@@ -450,44 +482,60 @@ export default function SiteInfoScreen() {
               }}
             >
               <Text className="font-semibold text-[14px] text-on-surface">
-                Select Site Manager
+                {managerMenuOpen === "store"
+                  ? "Select Store Manager"
+                  : "Select Site Manager"}
               </Text>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
-              {managers.map((mgr, idx) => {
-                const isSelected = managerId === mgr.id;
-                return (
-                  <View key={mgr.id}>
-                    <Pressable
-                      onPress={() => {
-                        setManagerId(mgr.id);
-                        setManagerMenuOpen(false);
-                      }}
-                      className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-tonal"
-                    >
-                      <View className="gap-0.5">
-                        <Text className="font-medium text-[15px] text-on-surface">
-                          {mgr.name}
-                        </Text>
-                        <Text className="font-sans text-[12px] capitalize text-on-surface-muted">
-                          {mgr.role}
-                        </Text>
-                      </View>
-                      {isSelected && (
-                        <Check size={16} color="#09090B" strokeWidth={1.75} />
-                      )}
-                    </Pressable>
-                    {idx < managers.length - 1 && (
-                      <View
-                        style={{
-                          height: StyleSheet.hairlineWidth,
-                          backgroundColor: "#E4E4E7",
+              {(managerMenuOpen === "store" ? storeManagers : siteManagers).map(
+                (mgr, idx, list) => {
+                  const selectedId =
+                    managerMenuOpen === "store" ? storeManagerId : managerId;
+                  const isSelected = selectedId === mgr.id;
+                  const roleLabel =
+                    mgr.role === "manager"
+                      ? "Site Manager"
+                      : mgr.role === "site_store"
+                      ? "Store Manager"
+                      : "Admin";
+                  return (
+                    <View key={mgr.id}>
+                      <Pressable
+                        onPress={() => {
+                          if (managerMenuOpen === "store") {
+                            setStoreManagerId(mgr.id);
+                          } else {
+                            setManagerId(mgr.id);
+                          }
+                          setManagerMenuOpen(null);
                         }}
-                      />
-                    )}
-                  </View>
-                );
-              })}
+                        className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-tonal"
+                      >
+                        <View className="gap-0.5">
+                          <Text className="font-medium text-[15px] text-on-surface">
+                            {mgr.name}
+                          </Text>
+                          <Text className="font-sans text-[12px] text-on-surface-muted">
+                            {roleLabel}
+                          </Text>
+                        </View>
+                        {isSelected && (
+                          <Check size={16} color="#09090B" strokeWidth={1.75} />
+                        )}
+                      </Pressable>
+                      {idx < list.length - 1 && (
+                        <View
+                          style={{
+                            height: StyleSheet.hairlineWidth,
+                            backgroundColor: "#E4E4E7",
+                          }}
+                        />
+                      )}
+                    </View>
+                  );
+                }
+              )}
             </ScrollView>
           </Pressable>
         </Pressable>

@@ -88,6 +88,7 @@ export default function ClientInfoScreen() {
           paymentTerms,
           budget: budget.trim() || undefined,
           managerId: draft.managerId || user.id,
+          storeManagerId: draft.storeManagerId || undefined,
         }),
       });
 

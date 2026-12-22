@@ -75,6 +75,7 @@ interface ProjectDetail {
   startDate: string;
   endDate: string | null;
   manager: { id: string; name: string };
+  storeManager: { id: string; name: string } | null;
   dailyLogs: DailyLog[];
   issues: IssueItem[];
 }
@@ -510,6 +511,32 @@ export default function SiteDetailScreen() {
                 </View>
                 <View className="flex-1 gap-0.5 py-3 pl-3">
                   <Text className="font-medium text-[12px] text-on-surface-muted">
+                    Store Manager
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    className="font-medium text-[15px] text-on-surface"
+                  >
+                    {project.storeManager?.name || "—"}
+                  </Text>
+                </View>
+              </View>
+
+              <View
+                className="flex-row"
+                style={{
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: "#E4E4E7",
+                }}
+              >
+                <View
+                  className="flex-1 gap-0.5 py-3 pr-3"
+                  style={{
+                    borderRightWidth: StyleSheet.hairlineWidth,
+                    borderRightColor: "#E4E4E7",
+                  }}
+                >
+                  <Text className="font-medium text-[12px] text-on-surface-muted">
                     Phase & Location
                   </Text>
                   <Text
@@ -519,6 +546,17 @@ export default function SiteDetailScreen() {
                     {[project.phaseLabel, project.location]
                       .filter(Boolean)
                       .join(" · ") || "—"}
+                  </Text>
+                </View>
+                <View className="flex-1 gap-0.5 py-3 pl-3">
+                  <Text className="font-medium text-[12px] text-on-surface-muted">
+                    Project Type
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    className="font-medium text-[15px] text-on-surface"
+                  >
+                    {project.projectType || "—"}
                   </Text>
                 </View>
               </View>
@@ -544,13 +582,14 @@ export default function SiteDetailScreen() {
                 </View>
                 <View className="flex-1 gap-0.5 py-3 pl-3">
                   <Text className="font-medium text-[12px] text-on-surface-muted">
-                    Project Type
+                    Site Code
                   </Text>
                   <Text
                     numberOfLines={1}
                     className="font-medium text-[15px] text-on-surface"
+                    style={{ fontVariant: ["tabular-nums"] }}
                   >
-                    {project.projectType || "—"}
+                    {project.code}
                   </Text>
                 </View>
               </View>

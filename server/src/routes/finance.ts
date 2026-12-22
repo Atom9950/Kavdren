@@ -3,6 +3,10 @@ import { Router } from "express";
 import { InvoiceStatus, Prisma, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { authenticateUser, requireRole } from "../middleware/auth";
+import {
+  checkProjectAccess,
+  projectScopeWhere,
+} from "../middleware/projectAccess";
 import { prisma } from "../config/prisma";
 
 const router = Router();
@@ -75,8 +79,9 @@ router.post(
   }
 );
 
-router.get("/orders", async (_req, res) => {
+router.get("/orders", async (req, res) => {
   const orders = await prisma.purchaseOrder.findMany({
+    where: { project: projectScopeWhere(req.user!) },
     include: {
       vendor: { select: { id: true, name: true } },
       project: { select: { id: true, name: true, code: true } },
@@ -95,6 +100,16 @@ router.post(
       return res
         .status(400)
         .json({ error: parsed.error.issues[0]?.message || "Invalid purchase order" });
+    }
+
+    const access = await checkProjectAccess(req.user!, parsed.data.projectId);
+    if (access === null) {
+      return res.status(404).json({ error: "Site not found" });
+    }
+    if (!access) {
+      return res
+        .status(403)
+        .json({ error: "You are not assigned to this site" });
     }
 
     try {
@@ -126,6 +141,19 @@ router.post(
   requireRole(UserRole.admin, UserRole.manager),
   async (req, res) => {
     const orderId = String(req.params.id);
+    const existing = await prisma.purchaseOrder.findUnique({
+      where: { id: orderId },
+      select: { id: true, projectId: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Purchase order not found" });
+    }
+    const access = await checkProjectAccess(req.user!, existing.projectId);
+    if (!access) {
+      return res
+        .status(403)
+        .json({ error: "You are not assigned to this site" });
+    }
 
     const updated = await prisma.purchaseOrder.updateMany({
       where: { id: orderId, status: "pending" },
@@ -150,6 +178,19 @@ router.post(
   requireRole(UserRole.admin, UserRole.manager),
   async (req, res) => {
     const orderId = String(req.params.id);
+    const existing = await prisma.purchaseOrder.findUnique({
+      where: { id: orderId },
+      select: { id: true, projectId: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Purchase order not found" });
+    }
+    const access = await checkProjectAccess(req.user!, existing.projectId);
+    if (!access) {
+      return res
+        .status(403)
+        .json({ error: "You are not assigned to this site" });
+    }
 
     const updated = await prisma.purchaseOrder.updateMany({
       where: { id: orderId, status: "pending" },
@@ -174,6 +215,19 @@ router.post(
   requireRole(UserRole.admin, UserRole.manager, UserRole.accounts),
   async (req, res) => {
     const orderId = String(req.params.id);
+    const existing = await prisma.purchaseOrder.findUnique({
+      where: { id: orderId },
+      select: { id: true, projectId: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Purchase order not found" });
+    }
+    const access = await checkProjectAccess(req.user!, existing.projectId);
+    if (!access) {
+      return res
+        .status(403)
+        .json({ error: "You are not assigned to this site" });
+    }
 
     const updated = await prisma.purchaseOrder.updateMany({
       where: { id: orderId, status: "approved" },
@@ -193,8 +247,9 @@ router.post(
   }
 );
 
-router.get("/invoices", async (_req, res) => {
+router.get("/invoices", async (req, res) => {
   const invoices = await prisma.invoice.findMany({
+    where: { project: projectScopeWhere(req.user!) },
     include: {
       project: { select: { id: true, name: true, code: true } },
     },

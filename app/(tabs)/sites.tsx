@@ -33,7 +33,7 @@ interface ProjectItem {
 export default function SitesScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const canCreateSite = user?.role === "admin" || user?.role === "manager";
+  const canCreateSite = user?.role === "admin";
 
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);

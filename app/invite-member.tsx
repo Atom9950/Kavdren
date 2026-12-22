@@ -20,8 +20,8 @@ import { apiRequest } from "../lib/api";
 type RoleOption = "site_store" | "manager" | "accounts" | "admin";
 
 const ROLE_OPTIONS: { id: RoleOption; label: string }[] = [
-  { id: "site_store", label: "Site / Store" },
-  { id: "manager", label: "Manager" },
+  { id: "site_store", label: "Store Manager" },
+  { id: "manager", label: "Site Manager" },
   { id: "accounts", label: "Accounts" },
   { id: "admin", label: "Admin" },
 ];

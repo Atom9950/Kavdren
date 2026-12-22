@@ -33,8 +33,8 @@ interface TeamUser {
 
 const ROLE_LABELS: Record<RoleOption, string> = {
   admin: "Admin",
-  manager: "Manager",
-  site_store: "Site / Store",
+  manager: "Site Manager",
+  site_store: "Store Manager",
   accounts: "Accounts",
 };
 

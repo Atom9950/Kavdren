@@ -2,6 +2,10 @@ import { Router } from "express";
 import { Prisma, ProjectStatus, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { authenticateUser, requireRole } from "../middleware/auth";
+import {
+  checkProjectAccess,
+  projectScopeWhere,
+} from "../middleware/projectAccess";
 import { prisma } from "../config/prisma";
 
 const router = Router();
@@ -36,6 +40,7 @@ const createProjectSchema = z.object({
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
   managerId: z.string().uuid(),
+  storeManagerId: z.string().uuid().optional(),
 });
 
 const updateStatusSchema = z.object({
@@ -54,10 +59,12 @@ const dailyLogSchema = z.object({
   photoUrls: z.array(z.string()).default([]),
 });
 
-router.get("/", async (_req, res) => {
+router.get("/", async (req, res) => {
   const projects = await prisma.project.findMany({
+    where: projectScopeWhere(req.user!),
     include: {
       manager: { select: { id: true, name: true } },
+      storeManager: { select: { id: true, name: true } },
     },
     orderBy: { updatedAt: "desc" },
   });
@@ -65,10 +72,20 @@ router.get("/", async (_req, res) => {
 });
 
 router.get("/:id", async (req, res) => {
+  const id = String(req.params.id);
+  const access = await checkProjectAccess(req.user!, id);
+  if (access === null) {
+    return res.status(404).json({ error: "Site not found" });
+  }
+  if (!access) {
+    return res.status(403).json({ error: "You are not assigned to this site" });
+  }
+
   const project = await prisma.project.findUnique({
-    where: { id: String(req.params.id) },
+    where: { id },
     include: {
       manager: { select: { id: true, name: true } },
+      storeManager: { select: { id: true, name: true } },
       dailyLogs: {
         include: { createdBy: { select: { id: true, name: true } } },
         orderBy: { date: "desc" },
@@ -82,15 +99,12 @@ router.get("/:id", async (req, res) => {
     },
   });
 
-  if (!project) {
-    return res.status(404).json({ error: "Site not found" });
-  }
   res.json({ project });
 });
 
 router.post(
   "/",
-  requireRole(UserRole.admin, UserRole.manager),
+  requireRole(UserRole.admin),
   async (req, res) => {
     const parsed = createProjectSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -119,57 +133,64 @@ router.patch(
   "/:id/status",
   requireRole(UserRole.admin, UserRole.manager),
   async (req, res) => {
+    const id = String(req.params.id);
     const parsed = updateStatusSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: "Invalid status" });
     }
 
-    try {
-      const project = await prisma.project.update({
-        where: { id: String(req.params.id) },
-        data: { status: parsed.data.status },
-      });
-      res.json({ project });
-    } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === "P2025"
-      ) {
-        return res.status(404).json({ error: "Site not found" });
-      }
-      res.status(500).json({ error: "Failed to update site status" });
+    const access = await checkProjectAccess(req.user!, id);
+    if (access === null) {
+      return res.status(404).json({ error: "Site not found" });
     }
+    if (!access) {
+      return res.status(403).json({ error: "You are not assigned to this site" });
+    }
+
+    const project = await prisma.project.update({
+      where: { id },
+      data: { status: parsed.data.status },
+    });
+    res.json({ project });
   }
 );
 
 router.post("/:id/photos", async (req, res) => {
+  const id = String(req.params.id);
   const parsed = addPhotoSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "Photo URL is required" });
   }
 
-  try {
-    const project = await prisma.project.update({
-      where: { id: String(req.params.id) },
-      data: {
-        photoUrls: { push: parsed.data.photoUrl },
-      },
-    });
-    res.json({ project });
-  } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2025"
-    ) {
-      return res.status(404).json({ error: "Site not found" });
-    }
-    res.status(500).json({ error: "Failed to add photo" });
+  const access = await checkProjectAccess(req.user!, id);
+  if (access === null) {
+    return res.status(404).json({ error: "Site not found" });
   }
+  if (!access) {
+    return res.status(403).json({ error: "You are not assigned to this site" });
+  }
+
+  const project = await prisma.project.update({
+    where: { id },
+    data: {
+      photoUrls: { push: parsed.data.photoUrl },
+    },
+  });
+  res.json({ project });
 });
 
 router.get("/:projectId/daily-logs", async (req, res) => {
+  const projectId = String(req.params.projectId);
+  const access = await checkProjectAccess(req.user!, projectId);
+  if (access === null) {
+    return res.status(404).json({ error: "Site not found" });
+  }
+  if (!access) {
+    return res.status(403).json({ error: "You are not assigned to this site" });
+  }
+
   const logs = await prisma.dailyProgressReport.findMany({
-    where: { projectId: String(req.params.projectId) },
+    where: { projectId },
     include: { createdBy: { select: { id: true, name: true } } },
     orderBy: { date: "desc" },
   });
@@ -183,6 +204,15 @@ router.post("/daily-logs", async (req, res) => {
       .status(400)
       .json({ error: parsed.error.issues[0]?.message || "Invalid daily log" });
   }
+
+  const access = await checkProjectAccess(req.user!, parsed.data.projectId);
+  if (access === null) {
+    return res.status(404).json({ error: "Site not found" });
+  }
+  if (!access) {
+    return res.status(403).json({ error: "You are not assigned to this site" });
+  }
+
   const log = await prisma.dailyProgressReport.create({
     data: {
       ...parsed.data,

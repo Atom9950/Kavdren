@@ -2,6 +2,10 @@ import { Router } from "express";
 import { IssuePriority, IssueStatus, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { authenticateUser, requireRole } from "../middleware/auth";
+import {
+  checkProjectAccess,
+  projectScopeWhere,
+} from "../middleware/projectAccess";
 import { prisma } from "../config/prisma";
 
 const router = Router();
@@ -37,6 +41,7 @@ router.get("/", async (req, res) => {
 
   const issues = await prisma.issueReport.findMany({
     where: {
+      project: projectScopeWhere(req.user!),
       ...(projectId ? { projectId } : {}),
       ...(status ? { status } : {}),
     },
@@ -56,6 +61,14 @@ router.post("/", async (req, res) => {
     return res
       .status(400)
       .json({ error: parsed.error.issues[0]?.message || "Invalid issue report" });
+  }
+
+  const access = await checkProjectAccess(req.user!, parsed.data.projectId);
+  if (access === null) {
+    return res.status(404).json({ error: "Site not found" });
+  }
+  if (!access) {
+    return res.status(403).json({ error: "You are not assigned to this site" });
   }
 
   const issue = await prisma.issueReport.create({
@@ -79,8 +92,22 @@ router.patch(
     }
 
     const issueId = String(req.params.id);
-    const allowedPrevious = ALLOWED_FROM[parsed.data.status];
+    const existing = await prisma.issueReport.findUnique({
+      where: { id: issueId },
+      select: { id: true, projectId: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Issue not found" });
+    }
 
+    const access = await checkProjectAccess(req.user!, existing.projectId);
+    if (!access) {
+      return res
+        .status(403)
+        .json({ error: "You are not assigned to this site" });
+    }
+
+    const allowedPrevious = ALLOWED_FROM[parsed.data.status];
     const updated = await prisma.issueReport.updateMany({
       where: {
         id: issueId,
@@ -101,4 +128,3 @@ router.patch(
 );
 
 export default router;
-

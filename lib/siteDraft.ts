@@ -10,6 +10,7 @@ export interface SiteInfoDraft {
   workersRecruited: string;
   workerBatchName: string;
   managerId: string;
+  storeManagerId: string;
   photoUrls: string[];
 }
 

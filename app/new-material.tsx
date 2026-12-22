@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -12,10 +12,24 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { ChevronDown } from "lucide-react-native";
 import { apiRequest } from "../lib/api";
+import { useAuth } from "../contexts/AuthContext";
+
+interface SiteOption {
+  id: string;
+  code: string;
+  name: string;
+}
 
 export default function NewMaterialScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
+  const [sites, setSites] = useState<SiteOption[]>([]);
+  const [selectedSiteIdx, setSelectedSiteIdx] = useState(0); // -1 = Central Store (admin only)
+  const [useCentralStore, setUseCentralStore] = useState(isAdmin);
 
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
@@ -25,9 +39,43 @@ export default function NewMaterialScreen() {
   const [minThreshold, setMinThreshold] = useState("20");
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    apiRequest<{ projects: SiteOption[] }>("/projects")
+      .then((res) => {
+        setSites(res.projects);
+        if (!isAdmin && res.projects.length > 0) {
+          setUseCentralStore(false);
+          setLocation(res.projects[0].name);
+        }
+      })
+      .catch(() => {});
+  }, [isAdmin]);
+
+  const cycleSite = () => {
+    if (sites.length === 0) return;
+    if (isAdmin && !useCentralStore && selectedSiteIdx === sites.length - 1) {
+      setUseCentralStore(true);
+      setLocation("Central Store");
+      return;
+    }
+    const nextIdx = useCentralStore ? 0 : (selectedSiteIdx + 1) % sites.length;
+    setUseCentralStore(false);
+    setSelectedSiteIdx(nextIdx);
+    setLocation(sites[nextIdx].name);
+  };
+
   const handleCreate = async () => {
     if (!sku.trim() || !name.trim() || !unit.trim()) {
       Alert.alert("Missing fields", "Enter SKU, material name, and unit.");
+      return;
+    }
+
+    const selectedSite = useCentralStore ? null : sites[selectedSiteIdx];
+    if (!isAdmin && !selectedSite) {
+      Alert.alert(
+        "No assigned site",
+        "You must be assigned to a site before adding materials."
+      );
       return;
     }
 
@@ -42,6 +90,7 @@ export default function NewMaterialScreen() {
           unit: unit.trim(),
           quantity: Number(quantity) || 0,
           minThreshold: Number(minThreshold) || 0,
+          projectId: selectedSite ? selectedSite.id : undefined,
         }),
       });
       router.back();
@@ -54,6 +103,12 @@ export default function NewMaterialScreen() {
       setSubmitting(false);
     }
   };
+
+  const siteLabel = useCentralStore
+    ? "Central Store"
+    : sites[selectedSiteIdx]
+    ? `${sites[selectedSiteIdx].name} (${sites[selectedSiteIdx].code})`
+    : "No assigned sites";
 
   return (
     <SafeAreaView className="flex-1 bg-surface">
@@ -86,6 +141,21 @@ export default function NewMaterialScreen() {
             <View className="gap-3">
               <View className="gap-1">
                 <Text className="font-sans text-[13px] text-on-surface-muted">
+                  Assigned Store / Site
+                </Text>
+                <Pressable
+                  onPress={cycleSite}
+                  className="flex-row items-center justify-between rounded-2xl bg-surface-tonal px-4 py-3.5 active:bg-surface-tonal-hover"
+                >
+                  <Text className="font-medium text-[15px] text-on-surface-tonal">
+                    {siteLabel}
+                  </Text>
+                  <ChevronDown size={16} color="#71717A" strokeWidth={1.5} />
+                </Pressable>
+              </View>
+
+              <View className="gap-1">
+                <Text className="font-sans text-[13px] text-on-surface-muted">
                   SKU
                 </Text>
                 <TextInput
@@ -113,7 +183,7 @@ export default function NewMaterialScreen() {
 
               <View className="gap-1">
                 <Text className="font-sans text-[13px] text-on-surface-muted">
-                  Store / Location
+                  Store / Location Label
                 </Text>
                 <TextInput
                   value={location}
@@ -183,4 +253,3 @@ export default function NewMaterialScreen() {
     </SafeAreaView>
   );
 }
-

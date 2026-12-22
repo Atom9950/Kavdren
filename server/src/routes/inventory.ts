@@ -3,6 +3,10 @@ import { Router } from "express";
 import { Prisma, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { authenticateUser, requireRole } from "../middleware/auth";
+import {
+  checkProjectAccess,
+  projectScopeWhere,
+} from "../middleware/projectAccess";
 import { prisma } from "../config/prisma";
 
 const router = Router();
@@ -41,8 +45,17 @@ function generateRequestCode(): string {
   return `MR-${ts}-${rand}`;
 }
 
-router.get("/", async (_req, res) => {
+router.get("/", async (req, res) => {
+  const user = req.user!;
+  const isUnrestricted =
+    user.role === UserRole.admin || user.role === UserRole.accounts;
+
   const items = await prisma.inventoryItem.findMany({
+    where: isUnrestricted
+      ? {}
+      : {
+          OR: [{ projectId: null }, { project: projectScopeWhere(user) }],
+        },
     orderBy: { name: "asc" },
   });
   res.json({ items });
@@ -57,6 +70,24 @@ router.post(
       return res
         .status(400)
         .json({ error: parsed.error.issues[0]?.message || "Invalid inventory item" });
+    }
+
+    if (!parsed.data.projectId) {
+      if (req.user!.role !== UserRole.admin) {
+        return res
+          .status(403)
+          .json({ error: "Only admins can add Central Store items" });
+      }
+    } else {
+      const access = await checkProjectAccess(req.user!, parsed.data.projectId);
+      if (access === null) {
+        return res.status(404).json({ error: "Site not found" });
+      }
+      if (!access) {
+        return res
+          .status(403)
+          .json({ error: "You are not assigned to this site" });
+      }
     }
 
     try {
@@ -87,26 +118,42 @@ router.post(
         .json({ error: parsed.error.issues[0]?.message || "Positive quantity is required" });
     }
 
-    try {
-      const item = await prisma.inventoryItem.update({
-        where: { id: String(req.params.id) },
-        data: { quantity: { increment: parsed.data.quantity } },
-      });
-      res.json({ item });
-    } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === "P2025"
-      ) {
-        return res.status(404).json({ error: "Inventory item not found" });
-      }
-      res.status(500).json({ error: "Failed to add stock" });
+    const itemId = String(req.params.id);
+    const existing = await prisma.inventoryItem.findUnique({
+      where: { id: itemId },
+      select: { id: true, projectId: true },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ error: "Inventory item not found" });
     }
+
+    if (!existing.projectId) {
+      if (req.user!.role !== UserRole.admin) {
+        return res
+          .status(403)
+          .json({ error: "Only admins can modify Central Store stock" });
+      }
+    } else {
+      const access = await checkProjectAccess(req.user!, existing.projectId);
+      if (!access) {
+        return res
+          .status(403)
+          .json({ error: "You are not assigned to this site" });
+      }
+    }
+
+    const item = await prisma.inventoryItem.update({
+      where: { id: itemId },
+      data: { quantity: { increment: parsed.data.quantity } },
+    });
+    res.json({ item });
   }
 );
 
-router.get("/requests", async (_req, res) => {
+router.get("/requests", async (req, res) => {
   const requests = await prisma.materialRequest.findMany({
+    where: { project: projectScopeWhere(req.user!) },
     include: {
       project: { select: { id: true, name: true, code: true } },
       requestedBy: { select: { id: true, name: true } },
@@ -123,6 +170,14 @@ router.post("/requests", async (req, res) => {
     return res
       .status(400)
       .json({ error: parsed.error.issues[0]?.message || "Invalid request" });
+  }
+
+  const access = await checkProjectAccess(req.user!, parsed.data.projectId);
+  if (access === null) {
+    return res.status(404).json({ error: "Site not found" });
+  }
+  if (!access) {
+    return res.status(403).json({ error: "You are not assigned to this site" });
   }
 
   const request = await prisma.materialRequest.create({
@@ -145,6 +200,20 @@ router.post(
   requireRole(UserRole.admin, UserRole.manager),
   async (req, res) => {
     const requestId = String(req.params.id);
+
+    const existing = await prisma.materialRequest.findUnique({
+      where: { id: requestId },
+      select: { id: true, projectId: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Material request not found" });
+    }
+    const access = await checkProjectAccess(req.user!, existing.projectId);
+    if (!access) {
+      return res
+        .status(403)
+        .json({ error: "You are not assigned to this site" });
+    }
 
     try {
       const updated = await prisma.$transaction(async (tx) => {
@@ -196,6 +265,20 @@ router.post(
   requireRole(UserRole.admin, UserRole.manager),
   async (req, res) => {
     const requestId = String(req.params.id);
+
+    const existing = await prisma.materialRequest.findUnique({
+      where: { id: requestId },
+      select: { id: true, projectId: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Material request not found" });
+    }
+    const access = await checkProjectAccess(req.user!, existing.projectId);
+    if (!access) {
+      return res
+        .status(403)
+        .json({ error: "You are not assigned to this site" });
+    }
 
     const updated = await prisma.materialRequest.updateMany({
       where: { id: requestId, status: "pending" },
