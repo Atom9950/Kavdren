@@ -219,6 +219,43 @@ router.post("/:id/photos", async (req, res) => {
   res.json({ project });
 });
 
+router.delete(
+  "/:id/photos",
+  requireRole(UserRole.admin, UserRole.manager),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const parsed = addPhotoSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Photo URL is required" });
+    }
+
+    const access = await checkProjectAccess(req.user!, id);
+    if (access === null) {
+      return res.status(404).json({ error: "Site not found" });
+    }
+    if (!access) {
+      return res.status(403).json({ error: "You are not assigned to this site" });
+    }
+
+    const existing = await prisma.project.findUnique({
+      where: { id },
+      select: { photoUrls: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Site not found" });
+    }
+
+    const updated = existing.photoUrls.filter(
+      (url) => url !== parsed.data.photoUrl
+    );
+    const project = await prisma.project.update({
+      where: { id },
+      data: { photoUrls: updated },
+    });
+    res.json({ project });
+  }
+);
+
 router.get("/:projectId/daily-logs", async (req, res) => {
   const projectId = String(req.params.projectId);
   const access = await checkProjectAccess(req.user!, projectId);

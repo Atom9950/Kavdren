@@ -20,11 +20,20 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  Hash,
+  Layers,
+  MapPin,
   Plus,
+  User,
 } from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
 import { EmptyProjectsIllustration } from "../../components/EmptyProjectsIllustration";
+import {
+  ApprovalDeckIcon,
+  IssueDeckIcon,
+  SitesDeckIcon,
+} from "../../components/CarouselIcons";
 import { useAuth } from "../../contexts/AuthContext";
 import { apiRequest } from "../../lib/api";
 
@@ -37,6 +46,7 @@ interface FeedProject {
   clientName: string | null;
   clientCompany: string | null;
   location: string | null;
+  phaseLabel: string | null;
   status: ProjectStatus;
   workersRecruited: number;
   photoUrls: string[];
@@ -92,6 +102,75 @@ function formatRelativeTime(iso: string): string {
   if (hrs < 24) return `Updated ${hrs}h ago`;
   const days = Math.floor(hrs / 24);
   return `Updated ${days}d ago`;
+}
+
+function FeedPhotoCarousel({
+  photos,
+  cardWidth,
+  onPressPhoto,
+}: {
+  photos: string[];
+  cardWidth: number;
+  onPressPhoto: () => void;
+}) {
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  if (photos.length === 0) return null;
+
+  if (photos.length === 1) {
+    return (
+      <Pressable
+        onPress={onPressPhoto}
+        className="h-72 w-full overflow-hidden rounded-2xl bg-surface-tonal"
+      >
+        <Image
+          source={{ uri: photos[0] }}
+          className="h-full w-full"
+          resizeMode="cover"
+        />
+      </Pressable>
+    );
+  }
+
+  return (
+    <View className="relative h-72 w-full overflow-hidden rounded-2xl bg-surface-tonal">
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        decelerationRate="fast"
+        onMomentumScrollEnd={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
+          const idx = Math.round(e.nativeEvent.contentOffset.x / cardWidth);
+          if (idx >= 0 && idx < photos.length) {
+            setActiveIdx(idx);
+          }
+        }}
+      >
+        {photos.map((uri, idx) => (
+          <Pressable
+            key={`${uri}-${idx}`}
+            onPress={onPressPhoto}
+            style={{ width: cardWidth, height: 288 }}
+          >
+            <Image
+              source={{ uri }}
+              style={{ width: cardWidth, height: 288 }}
+              resizeMode="cover"
+            />
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      <View className="pointer-events-none absolute top-3 right-3 rounded-full bg-primary/80 px-2.5 py-1">
+        <Text
+          className="font-medium text-[11px] text-on-primary"
+          style={{ fontVariant: ["tabular-nums"] }}
+        >
+          {activeIdx + 1}/{photos.length}
+        </Text>
+      </View>
+    </View>
+  );
 }
 
 export default function HomeScreen() {
@@ -266,7 +345,7 @@ export default function HomeScreen() {
     <SafeAreaView edges={["top"]} className="flex-1 bg-surface">
       <ScrollView
         className="flex-1 bg-surface"
-        contentContainerClassName="flex-grow px-5 pt-2 pb-10 gap-5"
+        contentContainerClassName="flex-grow px-5 pt-2 pb-10"
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -278,15 +357,15 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* 1. Top Bar */}
-        <SiteCoreHeader
-          onPressNotifications={() =>
-            Alert.alert("Notifications", "All site alerts are up to date.")
-          }
-        />
+        {/* 1 & 2. Top Bar + Strava-Style Carousel */}
+        <View className="gap-7 pb-5">
+          <SiteCoreHeader
+            onPressNotifications={() =>
+              Alert.alert("Notifications", "All site alerts are up to date.")
+            }
+          />
 
-        {/* 2. Strava-Style Carousel (Needs Approval, Recent Site Issues, Active Sites) */}
-        <View className="gap-3.5">
+          <View className="gap-4">
           <ScrollView
             horizontal
             pagingEnabled
@@ -300,53 +379,24 @@ export default function HomeScreen() {
                 key={slide.key}
                 onPress={slide.onPress}
                 style={{ width: screenWidth }}
-                className="flex-row items-center gap-4 px-5 py-1.5 active:opacity-80"
+                className="flex-row items-center gap-4 px-5 py-4 active:opacity-80"
               >
                 {/* Strava-style stacked deck badge */}
-                <View className="relative h-[68px] w-[68px] items-center justify-center shrink-0">
+                <View className="relative h-[76px] w-[76px] items-center justify-center shrink-0">
                   <View
-                    className="absolute h-16 w-16 rounded-2xl bg-divider"
+                    className="absolute h-[70px] w-[70px] rounded-2xl bg-divider"
                     style={{ transform: [{ rotate: "-6deg" }, { translateX: -2 }] }}
                   />
                   <View
-                    className="absolute h-16 w-16 rounded-2xl bg-surface-tonal-hover"
+                    className="absolute h-[70px] w-[70px] rounded-2xl bg-surface-tonal-hover"
                     style={{ transform: [{ rotate: "5deg" }, { translateX: 2 }] }}
                   />
-                  <View className="h-16 w-16 items-center justify-center gap-1 rounded-2xl bg-primary">
-                    {slide.icon === "approval" && (
-                      <ClipboardCheck
-                        size={22}
-                        color="#FFFFFF"
-                        strokeWidth={1.75}
-                      />
+                  <View className="h-[70px] w-[70px] items-center justify-center rounded-2xl bg-primary">
+                    {slide.icon === "approval" && <ApprovalDeckIcon />}
+                    {slide.icon === "issue" && (
+                      <IssueDeckIcon hasIssues={openIssues.length > 0} />
                     )}
-                    {slide.icon === "issue" &&
-                      (openIssues.length > 0 ? (
-                        <AlertCircle
-                          size={22}
-                          color="#FFFFFF"
-                          strokeWidth={1.75}
-                        />
-                      ) : (
-                        <CheckCircle2
-                          size={22}
-                          color="#FFFFFF"
-                          strokeWidth={1.75}
-                        />
-                      ))}
-                    {slide.icon === "site" && (
-                      <Building2
-                        size={22}
-                        color="#FFFFFF"
-                        strokeWidth={1.75}
-                      />
-                    )}
-                    <Text
-                      className="font-semibold text-[12px] leading-[14px] text-on-primary"
-                      style={{ fontVariant: ["tabular-nums"] }}
-                    >
-                      {slide.badgeText}
-                    </Text>
+                    {slide.icon === "site" && <SitesDeckIcon />}
                   </View>
                 </View>
 
@@ -382,9 +432,12 @@ export default function HomeScreen() {
               ))}
             </View>
           )}
+          </View>
         </View>
 
-        <HairlineDivider />
+        <View className="-mx-5">
+          <HairlineDivider />
+        </View>
 
         {/* 3. Empty State vs. Strava-Style Project Feed */}
         {loading ? (
@@ -419,11 +472,15 @@ export default function HomeScreen() {
             )}
           </View>
         ) : (
-          <View className="gap-6">
-            {projects.map((project, idx) => {
+          <View className="flex-1 -mx-5 -mb-10 bg-surface-tonal pt-1 pb-10 gap-2.5">
+            {projects.map((project) => {
               const latestLog = project.dailyLogs?.[0];
-              const coverPhoto =
-                latestLog?.photoUrls?.[0] || project.photoUrls?.[0] || null;
+              const cardPhotos = Array.from(
+                new Set([
+                  ...(latestLog?.photoUrls || []),
+                  ...(project.photoUrls || []),
+                ])
+              );
               const workersToday =
                 latestLog?.laborCount ?? project.workersRecruited ?? 0;
               const issueCount = project._count?.issues ?? 0;
@@ -436,89 +493,126 @@ export default function HomeScreen() {
                 .join(" · ");
 
               return (
-                <View key={project.id}>
-                  <Pressable
-                    onPress={() => router.push(`/sites/${project.id}`)}
-                    className="gap-3 pb-6 active:opacity-85"
-                  >
-                    {/* 1. Site Manager Avatar, Name & Last Update Time */}
-                    <View className="flex-row items-center gap-2.5">
-                      <View className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal">
-                        <Text className="font-medium text-[12px] text-on-surface">
+                <Pressable
+                  key={project.id}
+                  onPress={() => router.push(`/sites/${project.id}`)}
+                  className="bg-surface px-5 py-5 gap-3 active:opacity-90"
+                >
+                    {/* 1. Strava-Style Header: Avatar + Manager + Time + Location */}
+                    <View className="flex-row items-start gap-3">
+                      <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-tonal">
+                        <Text className="font-semibold text-[13px] text-on-surface">
                           {getInitials(project.manager.name)}
                         </Text>
                       </View>
-                      <View className="flex-1">
+                      <View className="flex-1 gap-0.5">
                         <Text
                           numberOfLines={1}
-                          className="font-medium text-[15px] leading-5 text-on-surface"
+                          className="font-semibold text-[15px] leading-5 text-on-surface"
                         >
                           {project.manager.name}
                         </Text>
-                        <Text
-                          className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {formatRelativeTime(
-                            latestLog?.date || project.updatedAt
-                          )}
-                        </Text>
+                        <View className="flex-row flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-0.5">
+                          <View className="flex-row items-center gap-1">
+                            <Hash size={12} color="#71717A" strokeWidth={1.5} />
+                            <Text
+                              className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
+                              style={{ fontVariant: ["tabular-nums"] }}
+                            >
+                              {project.code}
+                            </Text>
+                          </View>
+
+                          {project.location ? (
+                            <View className="flex-row items-center gap-1">
+                              <MapPin
+                                size={12}
+                                color="#71717A"
+                                strokeWidth={1.5}
+                              />
+                              <Text
+                                numberOfLines={1}
+                                className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
+                              >
+                                {project.location}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {project.clientCompany || project.clientName ? (
+                          <View className="flex-row flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-0.5">
+                            {project.clientCompany ? (
+                              <View className="flex-row items-center gap-1">
+                                <Building2
+                                  size={12}
+                                  color="#71717A"
+                                  strokeWidth={1.5}
+                                />
+                                <Text
+                                  numberOfLines={1}
+                                  className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
+                                >
+                                  {project.clientCompany}
+                                </Text>
+                              </View>
+                            ) : null}
+
+                            {project.clientName ? (
+                              <View className="flex-row items-center gap-1">
+                                <User
+                                  size={12}
+                                  color="#71717A"
+                                  strokeWidth={1.5}
+                                />
+                                <Text
+                                  numberOfLines={1}
+                                  className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
+                                >
+                                  {project.clientName}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        ) : null}
                       </View>
                     </View>
 
-                    {/* 2 & 3. Project Name + Client & Location */}
-                    <View className="gap-0.5">
-                      <Text className="font-semibold text-[24px] leading-[30px] tracking-[-0.03em] text-on-surface">
-                        {project.name}
-                      </Text>
-                      {clientLocation ? (
-                        <Text className="font-sans text-[13px] leading-[18px] text-on-surface-muted">
-                          {clientLocation}
-                        </Text>
-                      ) : null}
-                    </View>
+                    {/* 2. Bold Project Name */}
+                    <Text className="font-semibold text-[22px] leading-[28px] tracking-[-0.025em] text-on-surface">
+                      {project.name}
+                    </Text>
 
-                    {/* 4. Large Site Photo (only when available) */}
-                    {coverPhoto && (
-                      <View className="h-48 w-full overflow-hidden rounded-2xl bg-surface-tonal">
-                        <Image
-                          source={{ uri: coverPhoto }}
-                          className="h-full w-full"
-                          resizeMode="cover"
-                        />
-                      </View>
-                    )}
-
-                    {/* 5. Three Stats in a Row */}
-                    <View className="flex-row gap-3 py-1">
+                    {/* 3. Three Stats in a Row (Right below title) */}
+                    <View className="flex-row gap-3">
                       <View className="flex-1 gap-0.5">
-                        <Text className="font-medium text-[12px] text-on-surface-muted">
+                        <Text className="font-sans text-[12px] text-on-surface-muted">
                           Workers Today
                         </Text>
                         <Text
-                          className="font-semibold text-[15px] text-on-surface"
+                          className="font-semibold text-[18px] leading-[22px] text-on-surface"
                           style={{ fontVariant: ["tabular-nums"] }}
                         >
                           {workersToday}
                         </Text>
                       </View>
                       <View className="flex-1 gap-0.5">
-                        <Text className="font-medium text-[12px] text-on-surface-muted">
+                        <Text className="font-sans text-[12px] text-on-surface-muted">
                           Open Issues
                         </Text>
                         <Text
-                          className="font-semibold text-[15px] text-on-surface"
+                          className="font-semibold text-[18px] leading-[22px] text-on-surface"
                           style={{ fontVariant: ["tabular-nums"] }}
                         >
                           {issueCount}
                         </Text>
                       </View>
                       <View className="flex-1 gap-0.5">
-                        <Text className="font-medium text-[12px] text-on-surface-muted">
+                        <Text className="font-sans text-[12px] text-on-surface-muted">
                           Pending Requests
                         </Text>
                         <Text
-                          className="font-semibold text-[15px] text-on-surface"
+                          className="font-semibold text-[18px] leading-[22px] text-on-surface"
                           style={{ fontVariant: ["tabular-nums"] }}
                         >
                           {requestCount}
@@ -526,11 +620,31 @@ export default function HomeScreen() {
                       </View>
                     </View>
 
+                    {/* 4. Phase Banner (Strava highlight card style) */}
+                    {project.phaseLabel ? (
+                      <View className="flex-row items-center gap-2.5 rounded-xl bg-surface-tonal px-3.5 py-2.5">
+                        <Layers size={16} color="#09090B" strokeWidth={1.5} />
+                        <Text
+                          numberOfLines={1}
+                          className="flex-1 font-sans text-[14px] leading-[20px] text-on-surface"
+                        >
+                          {project.phaseLabel}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {/* 5. Swipeable Site Photos */}
+                    <FeedPhotoCarousel
+                      photos={cardPhotos}
+                      cardWidth={screenWidth - 40}
+                      onPressPhoto={() => router.push(`/sites/${project.id}`)}
+                    />
+
                     {/* 6. Latest Work Update (max 2 lines) */}
                     {latestLog?.workSummary ? (
                       <Text
                         numberOfLines={2}
-                        className="font-sans text-[13px] leading-[18px] text-on-surface"
+                        className="font-sans text-[14px] leading-[20px] text-on-surface"
                       >
                         {latestLog.workSummary}
                       </Text>
@@ -548,8 +662,6 @@ export default function HomeScreen() {
                       </View>
                     </View>
                   </Pressable>
-                  {idx < projects.length - 1 && <HairlineDivider />}
-                </View>
               );
             })}
           </View>

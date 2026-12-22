@@ -1,15 +1,20 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Image,
   Linking,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  PanResponder,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import {
@@ -40,6 +45,7 @@ import {
   PauseCircle,
   Phone,
   Plus,
+  Trash2,
   User,
   Users,
   Wallet,
@@ -213,8 +219,70 @@ export default function SiteDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { user } = useAuth();
   const canManage = user?.role === "admin" || user?.role === "manager";
+
+  const COLLAPSED_VISIBLE = 290;
+  const EXPANDED_HEIGHT = Math.max(460, screenHeight - 200);
+  const SLIDE_DISTANCE = EXPANDED_HEIGHT - COLLAPSED_VISIBLE;
+
+  const sheetTranslateY = useRef(new Animated.Value(0)).current;
+  const [galleryExpanded, setGalleryExpanded] = useState(false);
+  const [draggingSheet, setDraggingSheet] = useState(false);
+  const expandedRef = useRef(false);
+  const slideDistanceRef = useRef(SLIDE_DISTANCE);
+  slideDistanceRef.current = SLIDE_DISTANCE;
+
+  const setGalleryMode = useCallback(
+    (expand: boolean) => {
+      expandedRef.current = expand;
+      setGalleryExpanded(expand);
+      Animated.spring(sheetTranslateY, {
+        toValue: expand ? slideDistanceRef.current : 0,
+        useNativeDriver: true,
+        damping: 22,
+        stiffness: 220,
+        mass: 0.9,
+      }).start();
+    },
+    [sheetTranslateY]
+  );
+
+  const sheetPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponderCapture: (_, gs) =>
+        Math.abs(gs.dy) > 6 && Math.abs(gs.dy) > Math.abs(gs.dx),
+      onPanResponderGrant: () => {
+        setDraggingSheet(true);
+      },
+      onPanResponderMove: (_, gs) => {
+        const dist = slideDistanceRef.current;
+        const base = expandedRef.current ? dist : 0;
+        const next = Math.min(dist + 24, Math.max(-16, base + gs.dy));
+        sheetTranslateY.setValue(next);
+      },
+      onPanResponderRelease: (_, gs) => {
+        setDraggingSheet(false);
+        if (Math.abs(gs.dy) < 6) {
+          setGalleryMode(!expandedRef.current);
+          return;
+        }
+        if (gs.dy > 40 || gs.vy > 0.35) {
+          setGalleryMode(true);
+        } else if (gs.dy < -40 || gs.vy < -0.35) {
+          setGalleryMode(false);
+        } else {
+          setGalleryMode(expandedRef.current);
+        }
+      },
+      onPanResponderTerminate: () => {
+        setDraggingSheet(false);
+        setGalleryMode(expandedRef.current);
+      },
+    })
+  ).current;
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -295,6 +363,34 @@ export default function SiteDetailScreen() {
     }
   };
 
+  const handleDeletePhoto = () => {
+    if (!project || !currentPhoto || !canManage) return;
+    Alert.alert("Delete photo?", "Remove this photo from the site?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await apiRequest(`/projects/${project.id}/photos`, {
+              method: "DELETE",
+              body: JSON.stringify({ photoUrl: currentPhoto }),
+            });
+            setPhotoIdx((prev) =>
+              Math.max(0, Math.min(prev, photos.length - 2))
+            );
+            await loadProject();
+          } catch (err) {
+            Alert.alert(
+              "Delete failed",
+              err instanceof Error ? err.message : "Could not delete photo"
+            );
+          }
+        },
+      },
+    ]);
+  };
+
   const handleSelectStatus = async (status: ProjectStatus) => {
     setStatusMenuOpen(false);
     if (!project || !canManage || status === project.status) return;
@@ -365,6 +461,7 @@ export default function SiteDetailScreen() {
         <ScrollView
           className="flex-1 bg-surface"
           contentContainerClassName="pb-8"
+          scrollEnabled={!draggingSheet}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -376,14 +473,45 @@ export default function SiteDetailScreen() {
             />
           }
         >
-          {/* 1. Edge-to-Edge Hero Site Photo */}
-          <View className="relative h-[300px] w-full bg-surface-tonal">
-            {currentPhoto ? (
-              <Image
-                source={{ uri: currentPhoto }}
-                className="h-full w-full"
-                resizeMode="cover"
-              />
+          {/* 1. Edge-to-Edge Swipeable Hero Site Photo Gallery */}
+          <View
+            style={{ height: EXPANDED_HEIGHT }}
+            className={`relative w-full overflow-hidden ${
+              galleryExpanded ? "bg-primary" : "bg-surface-tonal"
+            }`}
+          >
+            {photos.length > 0 ? (
+              <ScrollView
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                decelerationRate="fast"
+                onMomentumScrollEnd={(
+                  e: NativeSyntheticEvent<NativeScrollEvent>
+                ) => {
+                  const idx = Math.round(
+                    e.nativeEvent.contentOffset.x / screenWidth
+                  );
+                  if (idx >= 0 && idx < photos.length) {
+                    setPhotoIdx(idx);
+                  }
+                }}
+                className="flex-1"
+              >
+                {photos.map((uri, idx) => (
+                  <Pressable
+                    key={`${uri}-${idx}`}
+                    onPress={() => setGalleryMode(!galleryExpanded)}
+                    style={{ width: screenWidth, height: "100%" }}
+                  >
+                    <Image
+                      source={{ uri }}
+                      style={{ width: screenWidth, height: "100%" }}
+                      resizeMode={galleryExpanded ? "contain" : "cover"}
+                    />
+                  </Pressable>
+                ))}
+              </ScrollView>
             ) : (
               <View className="h-full w-full items-center justify-center gap-2 pb-4">
                 <Camera size={28} color="#71717A" strokeWidth={1.5} />
@@ -395,7 +523,7 @@ export default function SiteDetailScreen() {
 
             {/* Floating Top Controls (Back + Status) */}
             <View
-              style={{ top: insets.top + 8 }}
+              style={{ top: Math.max(insets.top, 36) + 8 }}
               className="absolute left-5 right-5 flex-row items-center justify-between"
             >
               <Pressable
@@ -436,15 +564,23 @@ export default function SiteDetailScreen() {
               </Pressable>
             </View>
 
-            {/* Floating Bottom Controls (Thumbnail/Count + Add Photo Circle) */}
-            <View className="absolute bottom-9 left-5 right-5 flex-row items-end justify-between">
-              {currentPhoto ? (
+            {/* Floating Bottom Controls (Count + Add Photos) */}
+            <Animated.View
+              style={{
+                transform: [
+                  {
+                    translateY: Animated.subtract(
+                      sheetTranslateY,
+                      SLIDE_DISTANCE
+                    ),
+                  },
+                ],
+              }}
+              className="absolute bottom-9 left-5 right-5 flex-row items-end justify-between"
+            >
+              {photos.length > 0 ? (
                 <Pressable
-                  onPress={() => {
-                    if (photos.length > 1) {
-                      setPhotoIdx((prev) => (prev + 1) % photos.length);
-                    }
-                  }}
+                  onPress={() => setGalleryMode(!galleryExpanded)}
                   className="flex-row items-center gap-2 rounded-full bg-surface px-3 py-1.5 active:bg-surface-tonal"
                   style={{
                     borderWidth: StyleSheet.hairlineWidth,
@@ -463,55 +599,83 @@ export default function SiteDetailScreen() {
                 <View />
               )}
 
-              <Pressable
-                onPress={handleAddPhoto}
-                disabled={uploadingPhoto}
-                accessibilityLabel="Add photos"
-                className="flex-row items-center gap-1.5 rounded-full bg-surface px-3.5 py-2 active:bg-surface-tonal disabled:opacity-60"
-                style={{
-                  borderWidth: StyleSheet.hairlineWidth,
-                  borderColor: "#E4E4E7",
-                }}
-              >
-                {uploadingPhoto ? (
-                  <ActivityIndicator size="small" color="#09090B" />
-                ) : (
-                  <Camera size={15} color="#09090B" strokeWidth={1.5} />
-                )}
-                <Text className="font-medium text-[12px] text-on-surface">
-                  {uploadingPhoto ? "Uploading..." : "Add Photos"}
-                </Text>
-              </Pressable>
-            </View>
+              <View className="flex-row items-center gap-2">
+                {canManage && currentPhoto ? (
+                  <Pressable
+                    onPress={handleDeletePhoto}
+                    accessibilityLabel="Delete photo"
+                    className="h-9 w-9 items-center justify-center rounded-full bg-surface active:bg-surface-tonal"
+                    style={{
+                      borderWidth: StyleSheet.hairlineWidth,
+                      borderColor: "#E4E4E7",
+                    }}
+                  >
+                    <Trash2 size={15} color="#09090B" strokeWidth={1.5} />
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  onPress={handleAddPhoto}
+                  disabled={uploadingPhoto}
+                  accessibilityLabel="Add photos"
+                  className="flex-row items-center gap-1.5 rounded-full bg-surface px-3.5 py-2 active:bg-surface-tonal disabled:opacity-60"
+                  style={{
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: "#E4E4E7",
+                  }}
+                >
+                  {uploadingPhoto ? (
+                    <ActivityIndicator size="small" color="#09090B" />
+                  ) : (
+                    <Camera size={15} color="#09090B" strokeWidth={1.5} />
+                  )}
+                  <Text className="font-medium text-[12px] text-on-surface">
+                    {uploadingPhoto ? "Uploading..." : "Add Photos"}
+                  </Text>
+                </Pressable>
+              </View>
+            </Animated.View>
           </View>
 
           {/* 2. Overlapping Rounded White Sheet */}
-          <View className="-mt-6 rounded-t-[24px] bg-surface pt-3">
-            {/* Grab Handle */}
-            <View className="mb-4 h-1 w-10 self-center rounded-full bg-divider" />
+          <Animated.View
+            style={{
+              marginTop: -(SLIDE_DISTANCE + 24),
+              minHeight: screenHeight - COLLAPSED_VISIBLE + 24,
+              transform: [{ translateY: sheetTranslateY }],
+            }}
+            className="rounded-t-[24px] bg-surface pt-1"
+          >
+            {/* Draggable Grab Handle + Header */}
+            <View {...sheetPanResponder.panHandlers}>
+              <View className="items-center justify-center py-3">
+                <View className="h-1 w-10 rounded-full bg-divider" />
+              </View>
 
-            {/* Site Name + Site Code */}
-            <View className="px-5 pb-4 gap-1">
-              <Text className="font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
-                {project.name}
-              </Text>
-              <Text
-                className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                style={{ fontVariant: ["tabular-nums"] }}
-              >
-                {project.code}
-              </Text>
+              {/* Site Name + Site Code */}
+              <View className="px-5 pb-4 gap-1">
+                <Text className="font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
+                  {project.name}
+                </Text>
+                <Text
+                  className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
+                  style={{ fontVariant: ["tabular-nums"] }}
+                >
+                  {project.code}
+                </Text>
+              </View>
             </View>
 
-            {/* 3. Scrollable Full-Width Tab Bar */}
+          {/* 3. Scrollable Full-Width Tab Bar */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             style={{
+              flexGrow: 0,
               borderBottomWidth: StyleSheet.hairlineWidth,
               borderBottomColor: "#E4E4E7",
             }}
-            contentContainerClassName="px-5 gap-7"
+            contentContainerClassName="px-5 gap-6"
           >
             {(
               [
@@ -1006,7 +1170,7 @@ export default function SiteDetailScreen() {
               </View>
             </View>
           )}
-          </View>
+          </Animated.View>
         </ScrollView>
 
         {/* 7. Fixed Bottom Bar */}
