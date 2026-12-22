@@ -1,6 +1,7 @@
 import "../global.css";
 import React, { useEffect } from "react";
-import { Stack } from "expo-router";
+import { ActivityIndicator, View } from "react-native";
+import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -9,8 +10,67 @@ import {
   Inter_500Medium,
   Inter_600SemiBold,
 } from "@expo-google-fonts/inter";
+import { AuthProvider, useAuth } from "../contexts/AuthContext";
 
 SplashScreen.preventAutoHideAsync();
+
+const AUTH_ROUTES = new Set(["login", "activate", "setup", "reset-password"]);
+
+function RootNavigator() {
+  const { user, isLoading, needsSetup } = useAuth();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isLoading) return;
+
+    const currentRoute = segments[0] ?? "";
+    const inAuthGroup = AUTH_ROUTES.has(currentRoute);
+
+    if (!user) {
+      if (needsSetup && currentRoute !== "setup") {
+        router.replace("/setup");
+      } else if (!needsSetup && !inAuthGroup) {
+        router.replace("/login");
+      }
+      return;
+    }
+
+    if (inAuthGroup) {
+      router.replace("/(tabs)");
+    }
+  }, [user, isLoading, needsSetup, segments, router]);
+
+  if (isLoading) {
+    return (
+      <View className="flex-1 items-center justify-center bg-surface">
+        <ActivityIndicator color="#09090B" />
+      </View>
+    );
+  }
+
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: "#FFFFFF" },
+      }}
+    >
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="login" />
+      <Stack.Screen name="activate" />
+      <Stack.Screen name="setup" />
+      <Stack.Screen name="reset-password" />
+      <Stack.Screen
+        name="new-daily-log"
+        options={{
+          presentation: "modal",
+          animation: "slide_from_bottom",
+        }}
+      />
+    </Stack>
+  );
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -30,18 +90,9 @@ export default function RootLayout() {
   }
 
   return (
-    <>
+    <AuthProvider>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "#FFFFFF" } }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="new-daily-log"
-          options={{
-            presentation: "modal",
-            animation: "slide_from_bottom",
-          }}
-        />
-      </Stack>
-    </>
+      <RootNavigator />
+    </AuthProvider>
   );
 }

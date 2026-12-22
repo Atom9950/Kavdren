@@ -1,0 +1,299 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  admin
+  manager
+  site_store
+  accounts
+}
+
+enum UserStatus {
+  active
+  suspended
+}
+
+enum ProjectStatus {
+  active
+  inspection
+  completed
+}
+
+enum RequestStatus {
+  pending
+  approved
+  rejected
+  issued
+}
+
+enum PurchaseOrderStatus {
+  pending
+  approved
+  rejected
+  delivered
+}
+
+enum InvoiceStatus {
+  draft
+  sent
+  paid
+}
+
+enum IssuePriority {
+  low
+  medium
+  high
+}
+
+enum IssueStatus {
+  open
+  in_progress
+  resolved
+}
+
+model Workspace {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyName String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("workspaces")
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  role         UserRole
+  status       UserStatus @default(active)
+  lastLogin    DateTime?  @map("last_login") @db.Timestamptz(6)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  refreshTokens      RefreshToken[]
+  sentInvites        UserInvitation[]      @relation("InvitedBy")
+  resetTokens        PasswordResetToken[]  @relation("ResetTarget")
+  issuedResetTokens  PasswordResetToken[]  @relation("ResetIssuer")
+  managedProjects    Project[]             @relation("ProjectManager")
+  dailyLogs          DailyProgressReport[]
+  reportedIssues     IssueReport[]
+  materialRequests   MaterialRequest[]     @relation("RequestedBy")
+  approvedRequests   MaterialRequest[]     @relation("ApprovedBy")
+  approvedOrders     PurchaseOrder[]       @relation("POApprover")
+  notifications      Notification[]
+
+  @@map("users")
+}
+
+model UserInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  email       String
+  name        String
+  role        UserRole
+  codeHash    String    @unique @map("code_hash")
+  invitedById String    @map("invited_by_id") @db.Uuid
+  invitedBy   User      @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("user_invitations")
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  user       User      @relation("ResetTarget", fields: [userId], references: [id], onDelete: Cascade)
+  issuedById String    @map("issued_by_id") @db.Uuid
+  issuedBy   User      @relation("ResetIssuer", fields: [issuedById], references: [id], onDelete: Cascade)
+  codeHash   String    @unique @map("code_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("password_reset_tokens")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("refresh_tokens")
+}
+
+model Project {
+  id         String        @id @default(uuid()) @db.Uuid
+  code       String        @unique
+  name       String
+  location   String?
+  status     ProjectStatus @default(active)
+  phaseLabel String?       @map("phase_label")
+  budget     Decimal?      @db.Decimal(14, 2)
+  managerId  String        @map("manager_id") @db.Uuid
+  manager    User          @relation("ProjectManager", fields: [managerId], references: [id])
+  startDate  DateTime      @default(now()) @map("start_date") @db.Timestamptz(6)
+  endDate    DateTime?     @map("end_date") @db.Timestamptz(6)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  dailyLogs        DailyProgressReport[]
+  issues           IssueReport[]
+  inventoryItems   InventoryItem[]
+  materialRequests MaterialRequest[]
+  purchaseOrders   PurchaseOrder[]
+  invoices         Invoice[]
+
+  @@map("projects")
+}
+
+model DailyProgressReport {
+  id          String   @id @default(uuid()) @db.Uuid
+  projectId   String   @map("project_id") @db.Uuid
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdById String   @map("created_by_id") @db.Uuid
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  date        DateTime @default(now()) @db.Timestamptz(6)
+  laborCount  Int      @map("labor_count")
+  weather     String   @default("sun")
+  workSummary String   @map("work_summary")
+  photoUrls   String[] @default([]) @map("photo_urls")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("daily_progress_reports")
+}
+
+model IssueReport {
+  id           String        @id @default(uuid()) @db.Uuid
+  projectId    String        @map("project_id") @db.Uuid
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reportedById String        @map("reported_by_id") @db.Uuid
+  reportedBy   User          @relation(fields: [reportedById], references: [id])
+  title        String
+  priority     IssuePriority @default(medium)
+  status       IssueStatus   @default(open)
+  photoUrl     String?       @map("photo_url")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("issue_reports")
+}
+
+model InventoryItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  sku          String   @unique
+  name         String
+  location     String   @default("Central Store")
+  unit         String
+  quantity     Float    @default(0)
+  minThreshold Float    @default(0) @map("min_threshold")
+  projectId    String?  @map("project_id") @db.Uuid
+  project      Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  requestItems MaterialRequestItem[]
+
+  @@map("inventory_items")
+}
+
+model MaterialRequest {
+  id            String        @id @default(uuid()) @db.Uuid
+  code          String        @unique
+  projectId     String        @map("project_id") @db.Uuid
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requestedById String        @map("requested_by_id") @db.Uuid
+  requestedBy   User          @relation("RequestedBy", fields: [requestedById], references: [id])
+  approvedById  String?       @map("approved_by_id") @db.Uuid
+  approvedBy    User?         @relation("ApprovedBy", fields: [approvedById], references: [id])
+  status        RequestStatus @default(pending)
+  notes         String?
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  items MaterialRequestItem[]
+
+  @@map("material_requests")
+}
+
+model MaterialRequestItem {
+  id              String          @id @default(uuid()) @db.Uuid
+  requestId       String          @map("request_id") @db.Uuid
+  request         MaterialRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  inventoryItemId String          @map("inventory_item_id") @db.Uuid
+  inventoryItem   InventoryItem   @relation(fields: [inventoryItemId], references: [id])
+  quantity        Float
+
+  @@map("material_request_items")
+}
+
+model Vendor {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  phone     String?
+  gstNumber String?  @map("gst_number")
+  category  String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  purchaseOrders PurchaseOrder[]
+
+  @@map("vendors")
+}
+
+model PurchaseOrder {
+  id           String              @id @default(uuid()) @db.Uuid
+  code         String              @unique
+  projectId    String              @map("project_id") @db.Uuid
+  project      Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  vendorId     String              @map("vendor_id") @db.Uuid
+  vendor       Vendor              @relation(fields: [vendorId], references: [id])
+  totalAmount  Decimal             @map("total_amount") @db.Decimal(14, 2)
+  status       PurchaseOrderStatus @default(pending)
+  approvedById String?             @map("approved_by_id") @db.Uuid
+  approvedBy   User?               @relation("POApprover", fields: [approvedById], references: [id])
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("purchase_orders")
+}
+
+model Invoice {
+  id            String        @id @default(uuid()) @db.Uuid
+  invoiceNumber String        @unique @map("invoice_number")
+  projectId     String        @map("project_id") @db.Uuid
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  partyName     String        @map("party_name")
+  subtotal      Decimal       @db.Decimal(14, 2)
+  taxAmount     Decimal       @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  total         Decimal       @db.Decimal(14, 2)
+  status        InvoiceStatus @default(sent)
+  dueDate       DateTime?     @map("due_date") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("invoices")
+}
+
+model Notification {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  body         String
+  read         Boolean  @default(false)
+  targetScreen String?  @map("target_screen")
+  targetId     String?  @map("target_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("notifications")
+}

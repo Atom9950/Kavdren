@@ -1,7 +1,8 @@
 import React from "react";
-import { Pressable, Text, View } from "react-native";
-import Svg, { Path, Rect } from "react-native-svg";
+import { Alert, Pressable, Text, View } from "react-native";
 import { Bell } from "lucide-react-native";
+import { KavdrenLogo } from "./KavdrenLogo";
+import { useAuth } from "../contexts/AuthContext";
 
 interface SiteCoreHeaderProps {
   onPressLogo?: () => void;
@@ -10,36 +11,48 @@ interface SiteCoreHeaderProps {
   initials?: string;
 }
 
+function getInitials(name?: string): string {
+  if (!name) return "AK";
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 /**
- * Shared top bar with geometric SiteCore SVG mark, notifications, and profile pill.
+ * Shared top bar with geometric Kavdren SVG mark, notifications, and profile pill.
  */
 export function SiteCoreHeader({
   onPressLogo,
   onPressNotifications,
   onPressProfile,
-  initials = "AK",
+  initials,
 }: SiteCoreHeaderProps) {
+  const { user, signOut } = useAuth();
+  const displayInitials = initials || getInitials(user?.name);
+
+  const handleProfilePress = () => {
+    if (onPressProfile) {
+      onPressProfile();
+      return;
+    }
+    Alert.alert(
+      user?.name || "Kavdren User",
+      user ? `${user.email} · ${user.role}` : "Workspace Member",
+      [
+        { text: "Close", style: "cancel" },
+        { text: "Sign Out", style: "destructive", onPress: () => signOut() },
+      ]
+    );
+  };
+
   return (
     <View className="flex-row items-center justify-between pt-2">
       <Pressable
         onPress={onPressLogo}
-        accessibilityLabel="SiteCore Home"
+        accessibilityLabel="Kavdren Home"
         className="items-center justify-center active:opacity-70"
       >
-        <Svg
-          width={24}
-          height={24}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="#09090B"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <Rect x={3} y={3} width={18} height={18} rx={4} />
-          <Path d="M9 3v18" />
-          <Path d="M9 12h12" />
-        </Svg>
+        <KavdrenLogo size={24} />
       </Pressable>
 
       <View className="flex-row items-center gap-3">
@@ -52,16 +65,15 @@ export function SiteCoreHeader({
         </Pressable>
 
         <Pressable
-          onPress={onPressProfile}
+          onPress={handleProfilePress}
           accessibilityLabel="Account profile"
           className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal active:bg-surface-tonal-hover"
         >
           <Text className="font-medium text-[13px] tracking-[-0.01em] text-on-surface-tonal">
-            {initials}
+            {displayInitials}
           </Text>
         </Pressable>
       </View>
     </View>
   );
 }
-

@@ -1,0 +1,104 @@
+import { Router } from "express";
+import { IssuePriority, IssueStatus, UserRole } from "@prisma/client";
+import { z } from "zod";
+import { authenticateUser, requireRole } from "../middleware/auth";
+import { prisma } from "../config/prisma";
+
+const router = Router();
+router.use(authenticateUser);
+
+const createIssueSchema = z.object({
+  projectId: z.string().uuid(),
+  title: z.string().trim().min(3).max(200),
+  priority: z.nativeEnum(IssuePriority).default(IssuePriority.medium),
+  photoUrl: z.string().url().optional(),
+});
+
+const updateStatusSchema = z.object({
+  status: z.enum([IssueStatus.in_progress, IssueStatus.resolved]),
+});
+
+const ALLOWED_FROM: Record<"in_progress" | "resolved", IssueStatus[]> = {
+  in_progress: [IssueStatus.open],
+  resolved: [IssueStatus.open, IssueStatus.in_progress],
+};
+
+router.get("/", async (req, res) => {
+  const projectId =
+    typeof req.query.projectId === "string" ? req.query.projectId : undefined;
+  const statusParam =
+    typeof req.query.status === "string" ? req.query.status : undefined;
+
+  const status =
+    statusParam &&
+    Object.values(IssueStatus).includes(statusParam as IssueStatus)
+      ? (statusParam as IssueStatus)
+      : undefined;
+
+  const issues = await prisma.issueReport.findMany({
+    where: {
+      ...(projectId ? { projectId } : {}),
+      ...(status ? { status } : {}),
+    },
+    include: {
+      project: { select: { id: true, code: true, name: true } },
+      reportedBy: { select: { id: true, name: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  res.json({ issues });
+});
+
+router.post("/", async (req, res) => {
+  const parsed = createIssueSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res
+      .status(400)
+      .json({ error: parsed.error.issues[0]?.message || "Invalid issue report" });
+  }
+
+  const issue = await prisma.issueReport.create({
+    data: {
+      ...parsed.data,
+      reportedById: req.user!.id,
+    },
+  });
+  res.status(201).json({ issue });
+});
+
+router.patch(
+  "/:id/status",
+  requireRole(UserRole.admin, UserRole.manager, UserRole.site_store),
+  async (req, res) => {
+    const parsed = updateStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res
+        .status(400)
+        .json({ error: "Status must be 'in_progress' or 'resolved'" });
+    }
+
+    const issueId = String(req.params.id);
+    const allowedPrevious = ALLOWED_FROM[parsed.data.status];
+
+    const updated = await prisma.issueReport.updateMany({
+      where: {
+        id: issueId,
+        status: { in: allowedPrevious },
+      },
+      data: { status: parsed.data.status },
+    });
+
+    if (updated.count === 0) {
+      return res
+        .status(400)
+        .json({ error: "Invalid issue status transition or issue not found" });
+    }
+
+    const issue = await prisma.issueReport.findUnique({ where: { id: issueId } });
+    res.json({ issue });
+  }
+);
+
+export default router;
+

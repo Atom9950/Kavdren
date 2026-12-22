@@ -1,0 +1,273 @@
+import crypto from "crypto";
+import { Router } from "express";
+import { InvoiceStatus, Prisma, UserRole } from "@prisma/client";
+import { z } from "zod";
+import { authenticateUser, requireRole } from "../middleware/auth";
+import { prisma } from "../config/prisma";
+
+const router = Router();
+router.use(
+  authenticateUser,
+  requireRole(UserRole.admin, UserRole.manager, UserRole.accounts)
+);
+
+const positiveMoneySchema = z
+  .union([z.number().positive(), z.string().regex(/^\d+(\.\d{1,2})?$/)])
+  .transform((val) => new Prisma.Decimal(val))
+  .refine((dec) => dec.gt(0), "Amount must be greater than 0");
+
+const nonNegativeMoneySchema = z
+  .union([z.number().nonnegative(), z.string().regex(/^\d+(\.\d{1,2})?$/)])
+  .transform((val) => new Prisma.Decimal(val));
+
+const createVendorSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  phone: z.string().trim().max(30).optional(),
+  gstNumber: z.string().trim().max(30).optional(),
+  category: z.string().trim().max(60).optional(),
+});
+
+const createOrderSchema = z.object({
+  code: z.string().trim().min(2).max(40).optional(),
+  projectId: z.string().uuid(),
+  vendorId: z.string().uuid(),
+  totalAmount: positiveMoneySchema,
+});
+
+const createInvoiceSchema = z.object({
+  invoiceNumber: z.string().trim().min(2).max(40).optional(),
+  projectId: z.string().uuid(),
+  partyName: z.string().trim().min(2).max(120),
+  subtotal: nonNegativeMoneySchema,
+  taxAmount: nonNegativeMoneySchema.default(0),
+  status: z
+    .enum([InvoiceStatus.draft, InvoiceStatus.sent])
+    .default(InvoiceStatus.sent),
+  dueDate: z.coerce.date().optional(),
+});
+
+function generateDocCode(prefix: string): string {
+  const ts = Date.now().toString(36).toUpperCase();
+  const rand = crypto.randomBytes(2).toString("hex").toUpperCase();
+  return `${prefix}-${ts}-${rand}`;
+}
+
+router.get("/vendors", async (_req, res) => {
+  const vendors = await prisma.vendor.findMany({
+    orderBy: { name: "asc" },
+  });
+  res.json({ vendors });
+});
+
+router.post(
+  "/vendors",
+  requireRole(UserRole.admin, UserRole.accounts),
+  async (req, res) => {
+    const parsed = createVendorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res
+        .status(400)
+        .json({ error: parsed.error.issues[0]?.message || "Invalid vendor" });
+    }
+
+    const vendor = await prisma.vendor.create({ data: parsed.data });
+    res.status(201).json({ vendor });
+  }
+);
+
+router.get("/orders", async (_req, res) => {
+  const orders = await prisma.purchaseOrder.findMany({
+    include: {
+      vendor: { select: { id: true, name: true } },
+      project: { select: { id: true, name: true, code: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  res.json({ orders });
+});
+
+router.post(
+  "/orders",
+  requireRole(UserRole.admin, UserRole.manager, UserRole.accounts),
+  async (req, res) => {
+    const parsed = createOrderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res
+        .status(400)
+        .json({ error: parsed.error.issues[0]?.message || "Invalid purchase order" });
+    }
+
+    try {
+      const order = await prisma.purchaseOrder.create({
+        data: {
+          code: parsed.data.code || generateDocCode("PO"),
+          projectId: parsed.data.projectId,
+          vendorId: parsed.data.vendorId,
+          totalAmount: parsed.data.totalAmount,
+        },
+      });
+      res.status(201).json({ order });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        return res
+          .status(409)
+          .json({ error: "A purchase order with this code already exists" });
+      }
+      res.status(500).json({ error: "Failed to create purchase order" });
+    }
+  }
+);
+
+router.post(
+  "/orders/:id/approve",
+  requireRole(UserRole.admin, UserRole.manager),
+  async (req, res) => {
+    const orderId = String(req.params.id);
+
+    const updated = await prisma.purchaseOrder.updateMany({
+      where: { id: orderId, status: "pending" },
+      data: { status: "approved", approvedById: req.user!.id },
+    });
+
+    if (updated.count === 0) {
+      return res
+        .status(400)
+        .json({ error: "Purchase order is not pending or does not exist" });
+    }
+
+    const order = await prisma.purchaseOrder.findUnique({
+      where: { id: orderId },
+    });
+    res.json({ order });
+  }
+);
+
+router.post(
+  "/orders/:id/reject",
+  requireRole(UserRole.admin, UserRole.manager),
+  async (req, res) => {
+    const orderId = String(req.params.id);
+
+    const updated = await prisma.purchaseOrder.updateMany({
+      where: { id: orderId, status: "pending" },
+      data: { status: "rejected", approvedById: req.user!.id },
+    });
+
+    if (updated.count === 0) {
+      return res
+        .status(400)
+        .json({ error: "Purchase order is not pending or does not exist" });
+    }
+
+    const order = await prisma.purchaseOrder.findUnique({
+      where: { id: orderId },
+    });
+    res.json({ order });
+  }
+);
+
+router.post(
+  "/orders/:id/deliver",
+  requireRole(UserRole.admin, UserRole.manager, UserRole.accounts),
+  async (req, res) => {
+    const orderId = String(req.params.id);
+
+    const updated = await prisma.purchaseOrder.updateMany({
+      where: { id: orderId, status: "approved" },
+      data: { status: "delivered" },
+    });
+
+    if (updated.count === 0) {
+      return res
+        .status(400)
+        .json({ error: "Purchase order must be approved before delivery" });
+    }
+
+    const order = await prisma.purchaseOrder.findUnique({
+      where: { id: orderId },
+    });
+    res.json({ order });
+  }
+);
+
+router.get("/invoices", async (_req, res) => {
+  const invoices = await prisma.invoice.findMany({
+    include: {
+      project: { select: { id: true, name: true, code: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  res.json({ invoices });
+});
+
+router.post(
+  "/invoices",
+  requireRole(UserRole.admin, UserRole.accounts),
+  async (req, res) => {
+    const parsed = createInvoiceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res
+        .status(400)
+        .json({ error: parsed.error.issues[0]?.message || "Invalid invoice" });
+    }
+
+    try {
+      const total = parsed.data.subtotal.plus(parsed.data.taxAmount);
+      const invoice = await prisma.invoice.create({
+        data: {
+          invoiceNumber: parsed.data.invoiceNumber || generateDocCode("INV"),
+          projectId: parsed.data.projectId,
+          partyName: parsed.data.partyName,
+          subtotal: parsed.data.subtotal,
+          taxAmount: parsed.data.taxAmount,
+          total,
+          status: parsed.data.status,
+          dueDate: parsed.data.dueDate,
+        },
+      });
+      res.status(201).json({ invoice });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        return res
+          .status(409)
+          .json({ error: "An invoice with this number already exists" });
+      }
+      res.status(500).json({ error: "Failed to create invoice" });
+    }
+  }
+);
+
+router.post(
+  "/invoices/:id/paid",
+  requireRole(UserRole.admin, UserRole.accounts),
+  async (req, res) => {
+    const invoiceId = String(req.params.id);
+
+    const updated = await prisma.invoice.updateMany({
+      where: {
+        id: invoiceId,
+        status: { in: [InvoiceStatus.draft, InvoiceStatus.sent] },
+      },
+      data: { status: InvoiceStatus.paid },
+    });
+
+    if (updated.count === 0) {
+      return res
+        .status(400)
+        .json({ error: "Invoice is already paid or does not exist" });
+    }
+
+    const invoice = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+    });
+    res.json({ invoice });
+  }
+);
+
+export default router;
