@@ -54,6 +54,22 @@ import { apiRequest } from "../../lib/api";
 import { uploadImageToCloudinary } from "../../lib/cloudinary";
 import { useAuth } from "../../contexts/AuthContext";
 import { HairlineDivider } from "../../components/HairlineDivider";
+import {
+  BatchCardIcon,
+  BudgetCardIcon,
+  CalendarCardIcon,
+  ClientCardIcon,
+  CodeCardIcon,
+  CompanyCardIcon,
+  ContractCardIcon,
+  LocationCardIcon,
+  MailCardIcon,
+  PhaseCardIcon,
+  PhoneCardIcon,
+  SiteTitleIcon,
+  StoreCardIcon,
+  WorkersCardIcon,
+} from "../../components/CardIcons";
 
 type ProjectStatus = "on_track" | "paused" | "closed";
 type SectionTab = "overview" | "logs" | "issues" | "materials" | "finance";
@@ -652,17 +668,14 @@ export default function SiteDetailScreen() {
                 <View className="h-1 w-10 rounded-full bg-divider" />
               </View>
 
-              {/* Site Name + Site Code */}
-              <View className="px-5 pb-4 gap-1">
-                <Text className="font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
-                  {project.name}
-                </Text>
-                <Text
-                  className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                  style={{ fontVariant: ["tabular-nums"] }}
-                >
-                  {project.code}
-                </Text>
+              {/* Site Name */}
+              <View className="px-5 pb-4">
+                <View className="flex-row items-center gap-2.5">
+                  <SiteTitleIcon size={24} color="#09090B" />
+                  <Text className="flex-1 font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
+                    {project.name}
+                  </Text>
+                </View>
               </View>
             </View>
 
@@ -752,13 +765,13 @@ export default function SiteDetailScreen() {
                       Schedule
                     </Text>
                     <InfoRow
-                      icon={<Calendar size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<CalendarCardIcon size={16} />}
                       label="Start date"
                       value={formatDate(project.startDate)}
                       tabular
                     />
                     <InfoRow
-                      icon={<Calendar size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<CalendarCardIcon size={16} />}
                       label="Deadline"
                       value={formatDate(project.endDate)}
                       tabular
@@ -771,17 +784,23 @@ export default function SiteDetailScreen() {
                       Site
                     </Text>
                     <InfoRow
-                      icon={<Layers size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<CodeCardIcon size={16} />}
+                      label="Site code"
+                      value={project.code}
+                      tabular
+                    />
+                    <InfoRow
+                      icon={<PhaseCardIcon size={16} />}
                       label="Current phase"
                       value={project.phaseLabel || "—"}
                     />
                     <InfoRow
-                      icon={<Building2 size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<CompanyCardIcon size={16} />}
                       label="Project type"
                       value={project.projectType || "—"}
                     />
                     <InfoRow
-                      icon={<MapPin size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<LocationCardIcon size={16} />}
                       label="Location"
                       value={project.location || "—"}
                     />
@@ -793,7 +812,7 @@ export default function SiteDetailScreen() {
                       }}
                     >
                       <View className="flex-row items-center gap-3">
-                        <Phone size={16} color="#71717A" strokeWidth={1.5} />
+                        <PhoneCardIcon size={16} />
                         <Text className="font-medium text-[15px] text-on-surface-muted">
                           Site contact
                         </Text>
@@ -824,23 +843,23 @@ export default function SiteDetailScreen() {
                       Team
                     </Text>
                     <InfoRow
-                      icon={<User size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<ClientCardIcon size={16} />}
                       label="Site manager"
                       value={project.manager.name}
                     />
                     <InfoRow
-                      icon={<Package size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<StoreCardIcon size={16} />}
                       label="Store manager"
                       value={project.storeManager?.name || "—"}
                     />
                     <InfoRow
-                      icon={<Users size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<WorkersCardIcon size={16} />}
                       label="Workers"
                       value={`${project.workersRecruited}`}
                       tabular
                     />
                     <InfoRow
-                      icon={<Briefcase size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<BatchCardIcon size={16} />}
                       label="Worker batch"
                       value={project.workerBatchName || "—"}
                     />
@@ -854,28 +873,28 @@ export default function SiteDetailScreen() {
                       Contact
                     </Text>
                     <InfoRow
-                      icon={<User size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<ClientCardIcon size={16} />}
                       label="Client name"
                       value={clientFullName}
                     />
                     <InfoRow
-                      icon={<Building2 size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<CompanyCardIcon size={16} />}
                       label="Company"
                       value={project.clientCompany || "—"}
                     />
                     <InfoRow
-                      icon={<Phone size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<PhoneCardIcon size={16} />}
                       label="Phone"
                       value={project.clientPhone || "—"}
                       tabular
                     />
                     <InfoRow
-                      icon={<Mail size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<MailCardIcon size={16} />}
                       label="Email"
                       value={project.clientEmail || "—"}
                     />
                     <InfoRow
-                      icon={<MapPin size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<LocationCardIcon size={16} />}
                       label="Client location"
                       value={project.clientLocation || "—"}
                     />
@@ -887,18 +906,18 @@ export default function SiteDetailScreen() {
                       Commercials & Tax
                     </Text>
                     <InfoRow
-                      icon={<FileText size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<ContractCardIcon size={16} />}
                       label="Contract & terms"
                       value={contractAndTerms}
                     />
                     <InfoRow
-                      icon={<Wallet size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<BudgetCardIcon size={16} />}
                       label="Budget"
                       value={budgetLabel}
                       tabular
                     />
                     <InfoRow
-                      icon={<Hash size={16} color="#71717A" strokeWidth={1.5} />}
+                      icon={<CodeCardIcon size={16} />}
                       label="GSTIN"
                       value={project.clientGstin || "—"}
                       tabular

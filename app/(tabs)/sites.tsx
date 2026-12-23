@@ -16,18 +16,21 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
   ArrowUpDown,
-  Building2,
   Check,
-  HardHat,
-  Hash,
   Image as ImageIcon,
-  Layers,
-  MapPin,
   Search,
-  User,
 } from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
+import {
+  ClientCardIcon,
+  CodeCardIcon,
+  CompanyCardIcon,
+  EmptyPhotoCardIcon,
+  LocationCardIcon,
+  PhaseCardIcon,
+  SiteTitleIcon,
+} from "../../components/CardIcons";
 import { apiRequest } from "../../lib/api";
 
 type SiteFilter = "active" | "paused" | "closed";
@@ -269,11 +272,7 @@ export default function SitesScreen() {
                         resizeMode="cover"
                       />
                     ) : (
-                      <ImageIcon
-                        size={26}
-                        color="#71717A"
-                        strokeWidth={1.5}
-                      />
+                      <EmptyPhotoCardIcon size={28} />
                     )}
 
                     {cardPhotos.length > 0 ? (
@@ -304,7 +303,7 @@ export default function SitesScreen() {
                     {/* Site Name Pill + Code Pill */}
                     <View className="flex-row items-center justify-between gap-3">
                       <View className="max-w-[70%] flex-row items-center gap-1.5 rounded-full bg-surface-tonal px-3 py-1">
-                        <HardHat size={14} color="#09090B" strokeWidth={1.6} />
+                        <SiteTitleIcon size={15} color="#09090B" />
                         <Text
                           numberOfLines={1}
                           className="font-medium text-[14px] text-on-surface-tonal"
@@ -313,7 +312,7 @@ export default function SitesScreen() {
                         </Text>
                       </View>
                       <View className="flex-row items-center gap-1 rounded-full bg-surface-tonal px-2.5 py-1">
-                        <Hash size={11} color="#09090B" strokeWidth={1.5} />
+                        <CodeCardIcon size={12} />
                         <Text
                           className="font-medium text-[12px] text-on-surface-tonal"
                           style={{ fontVariant: ["tabular-nums"] }}
@@ -330,11 +329,7 @@ export default function SitesScreen() {
                       <View className="flex-row justify-between gap-4">
                         <View className="flex-1 gap-0.5">
                           <View className="flex-row items-center gap-1.5">
-                            <MapPin
-                              size={12}
-                              color="#09090B"
-                              strokeWidth={1.5}
-                            />
+                            <LocationCardIcon size={13} />
                             <Text className="font-sans text-[12px] text-on-surface-muted">
                               Location
                             </Text>
@@ -348,11 +343,7 @@ export default function SitesScreen() {
                         </View>
                         <View className="flex-1 items-end gap-0.5">
                           <View className="flex-row items-center gap-1.5">
-                            <Layers
-                              size={12}
-                              color="#09090B"
-                              strokeWidth={1.5}
-                            />
+                            <PhaseCardIcon size={13} />
                             <Text className="font-sans text-[12px] text-on-surface-muted">
                               Phase
                             </Text>
@@ -369,11 +360,7 @@ export default function SitesScreen() {
                       <View className="flex-row justify-between gap-4">
                         <View className="flex-1 gap-0.5">
                           <View className="flex-row items-center gap-1.5">
-                            <Building2
-                              size={12}
-                              color="#09090B"
-                              strokeWidth={1.5}
-                            />
+                            <CompanyCardIcon size={13} />
                             <Text className="font-sans text-[12px] text-on-surface-muted">
                               Client
                             </Text>
@@ -387,11 +374,7 @@ export default function SitesScreen() {
                         </View>
                         <View className="flex-1 items-end gap-0.5">
                           <View className="flex-row items-center gap-1.5">
-                            <User
-                              size={12}
-                              color="#09090B"
-                              strokeWidth={1.5}
-                            />
+                            <ClientCardIcon size={13} />
                             <Text className="font-sans text-[12px] text-on-surface-muted">
                               Site manager
                             </Text>

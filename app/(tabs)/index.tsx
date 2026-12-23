@@ -18,23 +18,24 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import {
-  AlertCircle,
-  Building2,
-  CheckCircle2,
   ChevronRight,
-  ClipboardCheck,
-  HardHat,
-  Hash,
   Image as ImageIcon,
-  Layers,
-  MapPin,
-  Package,
   Plus,
-  User,
 } from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
 import { EmptyProjectsIllustration } from "../../components/EmptyProjectsIllustration";
+import {
+  ClientCardIcon,
+  CodeCardIcon,
+  CompanyCardIcon,
+  EmptyPhotoCardIcon,
+  LocationCardIcon,
+  PhaseCardIcon,
+  SiteTitleIcon,
+  StatusCardIcon,
+  StoreCardIcon,
+} from "../../components/CardIcons";
 import {
   ApprovalDeckIcon,
   IssueDeckIcon,
@@ -534,9 +535,9 @@ export default function HomeScreen() {
                 >
                   {/* 1. Site Manager + Status Pill */}
                   <View className="flex-row items-center justify-between gap-3">
-                    <View className="flex-row items-center gap-3 flex-1">
-                      <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-tonal">
-                        <Text className="font-medium text-[13px] text-on-surface">
+                    <View className="flex-row items-center gap-3.5 flex-1">
+                      <View className="h-14 w-14 items-center justify-center rounded-2xl bg-primary">
+                        <Text className="font-medium text-[17px] text-on-primary">
                           {getInitials(project.manager.name)}
                         </Text>
                       </View>
@@ -554,105 +555,125 @@ export default function HomeScreen() {
                     </View>
 
                     <View
-                      className="rounded-full bg-surface px-3 py-1.5"
+                      className="flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-1.5"
                       style={{
                         borderWidth: StyleSheet.hairlineWidth,
                         borderColor: "#E4E4E7",
                       }}
                     >
+                      <StatusCardIcon status={project.status} size={14} />
                       <Text className="font-medium text-[12px] text-on-surface">
                         {STATUS_LABEL[project.status]}
                       </Text>
                     </View>
                   </View>
 
-                  {/* 2. Project Name */}
-                  <View className="flex-row items-center justify-center gap-2 py-1">
-                    <HardHat size={20} color="#09090B" strokeWidth={1.75} />
-                    <Text
-                      numberOfLines={1}
-                      className="font-semibold text-[24px] leading-[30px] tracking-[-0.03em] text-on-surface"
-                    >
-                      {project.name}
-                    </Text>
+                  {/* 2. Project Name with Subtle Accent Underline */}
+                  <View className="items-center py-1">
+                    <View className="flex-row items-center justify-center gap-2">
+                      <SiteTitleIcon size={24} color="#09090B" />
+                      <Text
+                        numberOfLines={1}
+                        className="font-semibold text-[24px] leading-[30px] tracking-[-0.03em] text-on-surface"
+                      >
+                        {project.name}
+                      </Text>
+                    </View>
+                    <View className="mt-1.5 h-[2px] w-24 rounded-full bg-accent" />
                   </View>
 
-                  {/* 3. 2x2 Metadata Grid with Single Continuous Center Divider */}
-                  <View className="flex-row">
-                    {/* Left Column: Company + Location (Centered) */}
+                  {/* 3. 2x2 Metadata Grid with Tinted Icon Circles & Center Divider */}
+                  <View className="flex-row pt-1">
+                    {/* Left Column: Company + Location */}
                     <View
-                      className="flex-1 items-center gap-4 pr-3"
+                      className="flex-1 gap-4 pr-3"
                       style={{
                         borderRightWidth: StyleSheet.hairlineWidth,
                         borderRightColor: "#E4E4E7",
                       }}
                     >
-                      <View className="items-center gap-0.5">
-                        <View className="flex-row items-center gap-1.5">
-                          <Building2
-                            size={13}
-                            color="#09090B"
-                            strokeWidth={1.5}
-                          />
-                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
+                      <View className="flex-row items-center gap-2.5">
+                        <View
+                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                          style={{ backgroundColor: "#FFF5F0" }}
+                        >
+                          <CompanyCardIcon size={16} />
+                        </View>
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
                             Company
                           </Text>
-                        </View>
-                        <Text
-                          numberOfLines={1}
-                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
-                        >
-                          {project.clientCompany || "—"}
-                        </Text>
-                      </View>
-
-                      <View className="items-center gap-0.5">
-                        <View className="flex-row items-center gap-1.5">
-                          <MapPin size={13} color="#09090B" strokeWidth={1.5} />
-                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
-                            Location
+                          <Text
+                            numberOfLines={1}
+                            className="font-medium text-[16px] leading-5 text-on-surface"
+                          >
+                            {project.clientCompany || "—"}
                           </Text>
                         </View>
-                        <Text
-                          numberOfLines={1}
-                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
+                      </View>
+
+                      <View className="flex-row items-center gap-2.5">
+                        <View
+                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                          style={{ backgroundColor: "#FFF5F0" }}
                         >
-                          {project.location || "—"}
-                        </Text>
+                          <LocationCardIcon size={16} />
+                        </View>
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
+                            Location
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="font-medium text-[16px] leading-5 text-on-surface"
+                          >
+                            {project.location || "—"}
+                          </Text>
+                        </View>
                       </View>
                     </View>
 
-                    {/* Right Column: Client + Project code (Centered) */}
-                    <View className="flex-1 items-center gap-4 pl-3">
-                      <View className="items-center gap-0.5">
-                        <View className="flex-row items-center gap-1.5">
-                          <User size={13} color="#09090B" strokeWidth={1.5} />
-                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
+                    {/* Right Column: Client + Project code */}
+                    <View className="flex-1 gap-4 pl-3.5">
+                      <View className="flex-row items-center gap-2.5">
+                        <View
+                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                          style={{ backgroundColor: "#FFF5F0" }}
+                        >
+                          <ClientCardIcon size={16} />
+                        </View>
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
                             Client
                           </Text>
-                        </View>
-                        <Text
-                          numberOfLines={1}
-                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
-                        >
-                          {project.clientName || "—"}
-                        </Text>
-                      </View>
-
-                      <View className="items-center gap-0.5">
-                        <View className="flex-row items-center gap-1.5">
-                          <Hash size={13} color="#09090B" strokeWidth={1.5} />
-                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
-                            Project code
+                          <Text
+                            numberOfLines={1}
+                            className="font-medium text-[16px] leading-5 text-on-surface"
+                          >
+                            {project.clientName || "—"}
                           </Text>
                         </View>
-                        <Text
-                          numberOfLines={1}
-                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
-                          style={{ fontVariant: ["tabular-nums"] }}
+                      </View>
+
+                      <View className="flex-row items-center gap-2.5">
+                        <View
+                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                          style={{ backgroundColor: "#FFF5F0" }}
                         >
-                          {project.code}
-                        </Text>
+                          <CodeCardIcon size={16} />
+                        </View>
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
+                            Project code
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="font-medium text-[16px] leading-5 text-on-surface"
+                            style={{ fontVariant: ["tabular-nums"] }}
+                          >
+                            {project.code}
+                          </Text>
+                        </View>
                       </View>
                     </View>
                   </View>
@@ -724,7 +745,7 @@ export default function HomeScreen() {
                     />
                   ) : (
                     <View className="h-64 w-full flex-row items-center justify-center gap-2 rounded-2xl bg-surface-tonal">
-                      <ImageIcon size={20} color="#71717A" strokeWidth={1.5} />
+                      <EmptyPhotoCardIcon size={24} />
                       <Text className="font-sans text-[14px] text-on-surface-muted">
                         Site photo
                       </Text>
@@ -734,7 +755,7 @@ export default function HomeScreen() {
                   {/* 6. Store Manager & Phase Footer */}
                   <View className="flex-row items-center justify-between gap-3 pt-0.5">
                     <View className="flex-1 flex-row items-center gap-2">
-                      <Package size={14} color="#71717A" strokeWidth={1.5} />
+                      <StoreCardIcon size={15} />
                       <Text
                         numberOfLines={1}
                         className="flex-1 font-sans text-[13px] text-on-surface-muted"
@@ -752,7 +773,7 @@ export default function HomeScreen() {
                           borderColor: "#E4E4E7",
                         }}
                       >
-                        <Layers size={13} color="#09090B" strokeWidth={1.5} />
+                        <PhaseCardIcon size={13} />
                         <Text
                           numberOfLines={1}
                           className="font-medium text-[12px] text-on-surface"
