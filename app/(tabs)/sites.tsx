@@ -16,9 +16,15 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
   ArrowUpDown,
+  Building2,
   Check,
+  HardHat,
+  Hash,
   Image as ImageIcon,
+  Layers,
+  MapPin,
   Search,
+  User,
 } from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
@@ -295,15 +301,19 @@ export default function SitesScreen() {
 
                   {/* Card Body */}
                   <View className="p-4 gap-3.5">
-                    {/* Site Name + Code Pill */}
+                    {/* Site Name Pill + Code Pill */}
                     <View className="flex-row items-center justify-between gap-3">
-                      <Text
-                        numberOfLines={1}
-                        className="flex-1 font-medium text-[17px] leading-[22px] tracking-[-0.02em] text-on-surface"
-                      >
-                        {site.name}
-                      </Text>
-                      <View className="rounded-full bg-surface-tonal px-2.5 py-1">
+                      <View className="max-w-[70%] flex-row items-center gap-1.5 rounded-full bg-surface-tonal px-3 py-1">
+                        <HardHat size={14} color="#09090B" strokeWidth={1.6} />
+                        <Text
+                          numberOfLines={1}
+                          className="font-medium text-[14px] text-on-surface-tonal"
+                        >
+                          {site.name}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center gap-1 rounded-full bg-surface-tonal px-2.5 py-1">
+                        <Hash size={11} color="#09090B" strokeWidth={1.5} />
                         <Text
                           className="font-medium text-[12px] text-on-surface-tonal"
                           style={{ fontVariant: ["tabular-nums"] }}
@@ -319,9 +329,16 @@ export default function SitesScreen() {
                     <View className="gap-3">
                       <View className="flex-row justify-between gap-4">
                         <View className="flex-1 gap-0.5">
-                          <Text className="font-sans text-[12px] text-on-surface-muted">
-                            Location
-                          </Text>
+                          <View className="flex-row items-center gap-1.5">
+                            <MapPin
+                              size={12}
+                              color="#09090B"
+                              strokeWidth={1.5}
+                            />
+                            <Text className="font-sans text-[12px] text-on-surface-muted">
+                              Location
+                            </Text>
+                          </View>
                           <Text
                             numberOfLines={1}
                             className="font-sans text-[14px] text-on-surface"
@@ -330,9 +347,16 @@ export default function SitesScreen() {
                           </Text>
                         </View>
                         <View className="flex-1 items-end gap-0.5">
-                          <Text className="font-sans text-[12px] text-on-surface-muted">
-                            Phase
-                          </Text>
+                          <View className="flex-row items-center gap-1.5">
+                            <Layers
+                              size={12}
+                              color="#09090B"
+                              strokeWidth={1.5}
+                            />
+                            <Text className="font-sans text-[12px] text-on-surface-muted">
+                              Phase
+                            </Text>
+                          </View>
                           <Text
                             numberOfLines={1}
                             className="font-sans text-[14px] text-on-surface"
@@ -344,9 +368,16 @@ export default function SitesScreen() {
 
                       <View className="flex-row justify-between gap-4">
                         <View className="flex-1 gap-0.5">
-                          <Text className="font-sans text-[12px] text-on-surface-muted">
-                            Client
-                          </Text>
+                          <View className="flex-row items-center gap-1.5">
+                            <Building2
+                              size={12}
+                              color="#09090B"
+                              strokeWidth={1.5}
+                            />
+                            <Text className="font-sans text-[12px] text-on-surface-muted">
+                              Client
+                            </Text>
+                          </View>
                           <Text
                             numberOfLines={1}
                             className="font-sans text-[14px] text-on-surface"
@@ -355,9 +386,16 @@ export default function SitesScreen() {
                           </Text>
                         </View>
                         <View className="flex-1 items-end gap-0.5">
-                          <Text className="font-sans text-[12px] text-on-surface-muted">
-                            Site manager
-                          </Text>
+                          <View className="flex-row items-center gap-1.5">
+                            <User
+                              size={12}
+                              color="#09090B"
+                              strokeWidth={1.5}
+                            />
+                            <Text className="font-sans text-[12px] text-on-surface-muted">
+                              Site manager
+                            </Text>
+                          </View>
                           <Text
                             numberOfLines={1}
                             className="font-sans text-[14px] text-on-surface"

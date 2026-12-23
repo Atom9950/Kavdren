@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  HardHat,
   Hash,
   Image as ImageIcon,
   Layers,
@@ -124,7 +125,7 @@ function FeedPhotoCarousel({
     return (
       <Pressable
         onPress={onPressPhoto}
-        className="relative h-48 w-full overflow-hidden rounded-2xl bg-surface-tonal"
+        className="relative h-64 w-full overflow-hidden rounded-2xl bg-surface-tonal"
       >
         <Image
           source={{ uri: photos[0] }}
@@ -151,7 +152,7 @@ function FeedPhotoCarousel({
   }
 
   return (
-    <View className="relative h-48 w-full overflow-hidden rounded-2xl bg-surface-tonal">
+    <View className="relative h-64 w-full overflow-hidden rounded-2xl bg-surface-tonal">
       <ScrollView
         horizontal
         pagingEnabled
@@ -168,11 +169,11 @@ function FeedPhotoCarousel({
           <Pressable
             key={`${uri}-${idx}`}
             onPress={onPressPhoto}
-            style={{ width: cardWidth, height: 192 }}
+            style={{ width: cardWidth, height: 256 }}
           >
             <Image
               source={{ uri }}
-              style={{ width: cardWidth, height: 192 }}
+              style={{ width: cardWidth, height: 256 }}
               resizeMode="cover"
             />
           </Pressable>
@@ -510,21 +511,15 @@ export default function HomeScreen() {
                 latestLog?.laborCount ?? project.workersRecruited ?? 0;
               const issueCount = project._count?.issues ?? 0;
               const requestCount = project._count?.materialRequests ?? 0;
-              const codeClientLine = [
-                project.code,
-                project.clientName ? `Client: ${project.clientName}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
 
               return (
                 <Pressable
                   key={project.id}
                   onPress={() => router.push(`/sites/${project.id}`)}
-                  className="bg-surface px-5 py-5 gap-3.5 active:opacity-90"
+                  className="bg-surface px-5 py-6 gap-5 active:opacity-90"
                 >
                   {/* 1. Site Manager + Status Pill */}
-                  <View className="flex-row items-center justify-between gap-3 px-2">
+                  <View className="flex-row items-center justify-between gap-3">
                     <View className="flex-row items-center gap-3 flex-1">
                       <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-tonal">
                         <Text className="font-medium text-[13px] text-on-surface">
@@ -544,76 +539,108 @@ export default function HomeScreen() {
                       </View>
                     </View>
 
-                    <View className="rounded-full bg-surface-tonal px-3 py-1.5">
-                      <Text className="font-medium text-[12px] text-on-surface-tonal">
+                    <View
+                      className="rounded-full bg-surface px-3 py-1.5"
+                      style={{
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: "#E4E4E7",
+                      }}
+                    >
+                      <Text className="font-medium text-[12px] text-on-surface">
                         {STATUS_LABEL[project.status]}
                       </Text>
                     </View>
                   </View>
 
-                  {/* 2. Project Name + Phase Pill */}
-                  <View className="flex-row items-center justify-between gap-3 px-2">
+                  {/* 2. Project Name */}
+                  <View className="flex-row items-center justify-center gap-2 py-1">
+                    <HardHat size={20} color="#09090B" strokeWidth={1.75} />
                     <Text
                       numberOfLines={1}
-                      className="flex-1 font-medium text-[24px] leading-[30px] tracking-[-0.03em] text-on-surface"
+                      className="font-semibold text-[24px] leading-[30px] tracking-[-0.03em] text-on-surface"
                     >
                       {project.name}
                     </Text>
-
-                    {project.phaseLabel ? (
-                      <View
-                        className="max-w-[140px] flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-1"
-                        style={{
-                          borderWidth: StyleSheet.hairlineWidth,
-                          borderColor: "#E4E4E7",
-                        }}
-                      >
-                        <Layers size={13} color="#09090B" strokeWidth={1.5} />
-                        <Text
-                          numberOfLines={1}
-                          className="font-medium text-[12px] text-on-surface"
-                        >
-                          {project.phaseLabel}
-                        </Text>
-                      </View>
-                    ) : null}
                   </View>
 
-                  {/* 3. Company, Location, Code · Client */}
-                  <View className="gap-1.5 px-2">
-                    {project.clientCompany ? (
-                      <View className="flex-row items-center gap-2">
-                        <Building2 size={14} color="#09090B" strokeWidth={1.5} />
+                  {/* 3. 2x2 Metadata Grid with Single Continuous Center Divider */}
+                  <View className="flex-row">
+                    {/* Left Column: Company + Location (Centered) */}
+                    <View
+                      className="flex-1 items-center gap-4 pr-3"
+                      style={{
+                        borderRightWidth: StyleSheet.hairlineWidth,
+                        borderRightColor: "#E4E4E7",
+                      }}
+                    >
+                      <View className="items-center gap-0.5">
+                        <View className="flex-row items-center gap-1.5">
+                          <Building2
+                            size={13}
+                            color="#09090B"
+                            strokeWidth={1.5}
+                          />
+                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
+                            Company
+                          </Text>
+                        </View>
                         <Text
                           numberOfLines={1}
-                          className="flex-1 font-sans text-[14px] leading-5 text-on-surface"
+                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
                         >
-                          {project.clientCompany}
+                          {project.clientCompany || "—"}
                         </Text>
                       </View>
-                    ) : null}
 
-                    {project.location ? (
-                      <View className="flex-row items-center gap-2">
-                        <MapPin size={14} color="#09090B" strokeWidth={1.5} />
+                      <View className="items-center gap-0.5">
+                        <View className="flex-row items-center gap-1.5">
+                          <MapPin size={13} color="#09090B" strokeWidth={1.5} />
+                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
+                            Location
+                          </Text>
+                        </View>
                         <Text
                           numberOfLines={1}
-                          className="flex-1 font-sans text-[14px] leading-5 text-on-surface"
+                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
                         >
-                          {project.location}
+                          {project.location || "—"}
                         </Text>
                       </View>
-                    ) : null}
+                    </View>
 
-                    {codeClientLine ? (
-                      <Text
-                        numberOfLines={1}
-                        className="font-sans text-[12px] leading-4 text-on-surface-muted pt-0.5"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {codeClientLine}
-                      </Text>
-                    ) : null}
+                    {/* Right Column: Client + Project code (Centered) */}
+                    <View className="flex-1 items-center gap-4 pl-3">
+                      <View className="items-center gap-0.5">
+                        <View className="flex-row items-center gap-1.5">
+                          <User size={13} color="#09090B" strokeWidth={1.5} />
+                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
+                            Client
+                          </Text>
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
+                        >
+                          {project.clientName || "—"}
+                        </Text>
+                      </View>
+
+                      <View className="items-center gap-0.5">
+                        <View className="flex-row items-center gap-1.5">
+                          <Hash size={13} color="#09090B" strokeWidth={1.5} />
+                          <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
+                            Project code
+                          </Text>
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          className="font-sans text-[15px] leading-5 text-on-surface text-center"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {project.code}
+                        </Text>
+                      </View>
+                    </View>
                   </View>
 
                   {/* 4. Centered 3-Column Stats with Hairline Dividers */}
@@ -682,7 +709,7 @@ export default function HomeScreen() {
                       onPressPhoto={() => router.push(`/sites/${project.id}`)}
                     />
                   ) : (
-                    <View className="h-48 w-full flex-row items-center justify-center gap-2 rounded-2xl bg-surface-tonal">
+                    <View className="h-64 w-full flex-row items-center justify-center gap-2 rounded-2xl bg-surface-tonal">
                       <ImageIcon size={20} color="#71717A" strokeWidth={1.5} />
                       <Text className="font-sans text-[14px] text-on-surface-muted">
                         Site photo
@@ -690,16 +717,36 @@ export default function HomeScreen() {
                     </View>
                   )}
 
-                  {/* 6. Store Manager Footer */}
-                  <View className="flex-row items-center gap-2 px-2 pt-0.5">
-                    <Package size={14} color="#71717A" strokeWidth={1.5} />
-                    <Text
-                      numberOfLines={1}
-                      className="flex-1 font-sans text-[13px] text-on-surface-muted"
-                    >
-                      Store manager ·{" "}
-                      {project.storeManager?.name || "Unassigned"}
-                    </Text>
+                  {/* 6. Store Manager & Phase Footer */}
+                  <View className="flex-row items-center justify-between gap-3 pt-0.5">
+                    <View className="flex-1 flex-row items-center gap-2">
+                      <Package size={14} color="#71717A" strokeWidth={1.5} />
+                      <Text
+                        numberOfLines={1}
+                        className="flex-1 font-sans text-[13px] text-on-surface-muted"
+                      >
+                        Store manager ·{" "}
+                        {project.storeManager?.name || "Unassigned"}
+                      </Text>
+                    </View>
+
+                    {project.phaseLabel ? (
+                      <View
+                        className="max-w-[140px] flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-1"
+                        style={{
+                          borderWidth: StyleSheet.hairlineWidth,
+                          borderColor: "#E4E4E7",
+                        }}
+                      >
+                        <Layers size={13} color="#09090B" strokeWidth={1.5} />
+                        <Text
+                          numberOfLines={1}
+                          className="font-medium text-[12px] text-on-surface"
+                        >
+                          {project.phaseLabel}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </Pressable>
               );
