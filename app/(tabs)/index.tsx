@@ -1,20 +1,23 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
+  Vibration,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
+import * as Haptics from "expo-haptics";
 import {
   AlertCircle,
   Building2,
@@ -359,11 +362,19 @@ export default function HomeScreen() {
     router,
   ]);
 
+  const lastSlideRef = useRef(0);
+
   const handleCarouselScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetX = e.nativeEvent.contentOffset.x;
     const idx = Math.round(offsetX / screenWidth);
-    if (idx !== activeSlide && idx >= 0 && idx < slides.length) {
+    if (idx !== lastSlideRef.current && idx >= 0 && idx < slides.length) {
+      lastSlideRef.current = idx;
       setActiveSlide(idx);
+      if (Platform.OS === "android") {
+        Vibration.vibrate(25);
+      } else {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      }
     }
   };
 
@@ -395,9 +406,10 @@ export default function HomeScreen() {
           <ScrollView
             horizontal
             pagingEnabled
+            nestedScrollEnabled
             showsHorizontalScrollIndicator={false}
             onMomentumScrollEnd={handleCarouselScroll}
-            decelerationRate="fast"
+            decelerationRate="normal"
             className="-mx-5"
           >
             {slides.map((slide) => (
