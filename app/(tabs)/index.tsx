@@ -12,7 +12,6 @@ import {
   StyleSheet,
   Text,
   useWindowDimensions,
-  Vibration,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -371,7 +370,9 @@ export default function HomeScreen() {
       lastSlideRef.current = idx;
       setActiveSlide(idx);
       if (Platform.OS === "android") {
-        Vibration.vibrate(25);
+        Haptics.performAndroidHapticsAsync(
+          Haptics.AndroidHaptics.Context_Click
+        ).catch(() => {});
       } else {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       }
@@ -408,7 +409,8 @@ export default function HomeScreen() {
             pagingEnabled
             nestedScrollEnabled
             showsHorizontalScrollIndicator={false}
-            onMomentumScrollEnd={handleCarouselScroll}
+            onScroll={handleCarouselScroll}
+            scrollEventThrottle={16}
             decelerationRate="normal"
             className="-mx-5"
           >
