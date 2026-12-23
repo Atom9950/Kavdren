@@ -2,6 +2,8 @@ import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,33 +14,44 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
-import { Plus, Search } from "lucide-react-native";
+import {
+  ArrowUpDown,
+  Check,
+  Image as ImageIcon,
+  Search,
+} from "lucide-react-native";
 import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
-import { useAuth } from "../../contexts/AuthContext";
 import { apiRequest } from "../../lib/api";
 
-type SiteTab = "active" | "completed";
+type SiteFilter = "active" | "paused" | "closed";
+type SortMode = "deadline" | "name" | "issues";
 
 interface ProjectItem {
   id: string;
   code: string;
   name: string;
   location: string | null;
+  clientName: string | null;
+  clientCompany: string | null;
   status: "on_track" | "paused" | "closed";
   phaseLabel: string | null;
+  endDate: string | null;
+  photoUrls: string[];
   manager: { id: string; name: string };
+  dailyLogs?: { photoUrls: string[] }[];
+  _count?: { issues: number };
 }
 
 export default function SitesScreen() {
   const router = useRouter();
-  const { user } = useAuth();
-  const canCreateSite = user?.role === "admin";
 
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<SiteTab>("active");
+  const [filter, setFilter] = useState<SiteFilter>("active");
+  const [sortMode, setSortMode] = useState<SortMode>("deadline");
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
 
   const loadProjects = useCallback(async () => {
@@ -63,32 +76,66 @@ export default function SitesScreen() {
   );
 
   const activeList = useMemo(
-    () => projects.filter((p) => p.status !== "closed"),
+    () => projects.filter((p) => p.status === "on_track"),
     [projects]
   );
-  const completedList = useMemo(
+
+  const pausedList = useMemo(
+    () => projects.filter((p) => p.status === "paused"),
+    [projects]
+  );
+
+  const closedList = useMemo(
     () => projects.filter((p) => p.status === "closed"),
     [projects]
   );
 
   const filteredSites = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = activeTab === "active" ? activeList : completedList;
-    if (!q) return list;
-    return list.filter(
-      (site) =>
-        site.name.toLowerCase().includes(q) ||
-        site.code.toLowerCase().includes(q) ||
-        (site.location || "").toLowerCase().includes(q) ||
-        site.manager.name.toLowerCase().includes(q)
-    );
-  }, [activeTab, activeList, completedList, query]);
+    const base =
+      filter === "active"
+        ? activeList
+        : filter === "paused"
+        ? pausedList
+        : closedList;
+
+    const searched = q
+      ? base.filter(
+          (site) =>
+            site.name.toLowerCase().includes(q) ||
+            site.code.toLowerCase().includes(q) ||
+            (site.location || "").toLowerCase().includes(q) ||
+            (site.phaseLabel || "").toLowerCase().includes(q) ||
+            (site.clientCompany || "").toLowerCase().includes(q) ||
+            (site.clientName || "").toLowerCase().includes(q) ||
+            site.manager.name.toLowerCase().includes(q)
+        )
+      : [...base];
+
+    searched.sort((a, b) => {
+      if (sortMode === "name") {
+        return a.name.localeCompare(b.name);
+      }
+      if (sortMode === "issues") {
+        return (b._count?.issues ?? 0) - (a._count?.issues ?? 0);
+      }
+      const aTime = a.endDate
+        ? new Date(a.endDate).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      const bTime = b.endDate
+        ? new Date(b.endDate).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      return aTime - bTime;
+    });
+
+    return searched;
+  }, [activeList, pausedList, closedList, filter, query, sortMode]);
 
   return (
     <SafeAreaView edges={["top"]} className="flex-1 bg-surface">
       <ScrollView
         className="flex-1 bg-surface"
-        contentContainerClassName="px-5 pt-2 pb-8 gap-6"
+        contentContainerClassName="px-5 pt-2 pb-8 gap-4"
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -101,143 +148,283 @@ export default function SitesScreen() {
           />
         }
       >
-        <SiteCoreHeader />
+        {/* Top Bar */}
+        <SiteCoreHeader
+          onPressNotifications={() =>
+            Alert.alert("Notifications", "All site alerts are up to date.")
+          }
+        />
 
-        {/* Editorial Title + Add Action */}
+        {/* Title + Sort Button */}
         <View className="flex-row items-center justify-between">
           <Text className="font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
             Sites
           </Text>
-          {canCreateSite && (
-            <Pressable
-              onPress={() => router.push("/new-site")}
-              accessibilityLabel="Add site"
-              className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal active:bg-surface-tonal-hover"
-            >
-              <Plus size={16} color="#09090B" strokeWidth={1.5} />
-            </Pressable>
-          )}
+          <Pressable
+            onPress={() => setSortMenuOpen(true)}
+            accessibilityLabel="Sort sites"
+            className="h-9 w-9 items-center justify-center rounded-full active:bg-surface-tonal"
+          >
+            <ArrowUpDown size={20} color="#09090B" strokeWidth={1.75} />
+          </Pressable>
         </View>
 
         {/* Tonal Pill Search Bar */}
-        <View className="flex-row items-center gap-2 rounded-full bg-surface-tonal px-4 py-2.5">
+        <View className="flex-row items-center gap-2.5 rounded-full bg-surface-tonal px-4 py-3">
           <Search size={16} color="#71717A" strokeWidth={1.5} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search sites or blocks..."
+            placeholder="Search name, code or location"
             placeholderTextColor="#71717A"
             className="flex-1 p-0 font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface-tonal"
           />
         </View>
 
-        {/* Segmented Text Tabs & Hairline List */}
-        <View>
-          <View
-            className="flex-row items-center gap-6"
-            style={{
-              borderBottomWidth: StyleSheet.hairlineWidth,
-              borderBottomColor: "#E4E4E7",
-            }}
-          >
-            {(
-              [
-                { id: "active", label: `Active (${activeList.length})` },
-                { id: "completed", label: `Closed (${completedList.length})` },
-              ] as const
-            ).map((tab) => {
-              const isActive = activeTab === tab.id;
+        {/* Full-Width Equal Tabs: On track, Paused, Closed */}
+        <View
+          className="flex-row"
+          style={{
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: "#E4E4E7",
+          }}
+        >
+          {(
+            [
+              { id: "active", label: "On track" },
+              { id: "paused", label: "Paused" },
+              { id: "closed", label: "Closed" },
+            ] as const
+          ).map((tab) => {
+            const isSelected = filter === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => setFilter(tab.id)}
+                className="flex-1 items-center pb-2.5"
+                style={{
+                  borderBottomWidth: 2,
+                  borderBottomColor: isSelected ? "#09090B" : "transparent",
+                  marginBottom: -1,
+                }}
+              >
+                <Text
+                  className={`font-medium text-[14px] leading-5 ${
+                    isSelected ? "text-on-surface" : "text-on-surface-muted"
+                  }`}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Site Cards List */}
+        {loading ? (
+          <View className="items-center py-10">
+            <ActivityIndicator color="#09090B" />
+          </View>
+        ) : filteredSites.length === 0 ? (
+          <Text className="py-6 font-sans text-[13px] text-on-surface-muted">
+            {projects.length === 0
+              ? "No sites yet. Use the + button below to create one."
+              : "No sites match this filter."}
+          </Text>
+        ) : (
+          <View className="gap-4 pt-1">
+            {filteredSites.map((site) => {
+              const cardPhotos = Array.from(
+                new Set([
+                  ...(site.photoUrls || []),
+                  ...(site.dailyLogs?.[0]?.photoUrls || []),
+                ])
+              );
+              const thumb = cardPhotos[0];
+              const clientDisplay =
+                site.clientCompany || site.clientName || "—";
+
               return (
                 <Pressable
-                  key={tab.id}
-                  onPress={() => setActiveTab(tab.id)}
-                  className="pb-2.5"
+                  key={site.id}
+                  onPress={() => router.push(`/sites/${site.id}`)}
+                  className="overflow-hidden rounded-2xl bg-surface active:opacity-85"
                   style={{
-                    borderBottomWidth: 2,
-                    borderBottomColor: isActive ? "#09090B" : "transparent",
-                    marginBottom: -1,
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: "#E4E4E7",
                   }}
                 >
-                  <Text
-                    className={`font-medium text-[13px] leading-4 tracking-[-0.01em] ${
-                      isActive ? "text-on-surface" : "text-on-surface-muted"
-                    }`}
-                    style={{ fontVariant: ["tabular-nums"] }}
-                  >
-                    {tab.label}
-                  </Text>
+                  {/* Top Image */}
+                  <View className="relative h-44 w-full items-center justify-center bg-surface-tonal">
+                    {thumb ? (
+                      <Image
+                        source={{ uri: thumb }}
+                        className="h-full w-full"
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <ImageIcon
+                        size={26}
+                        color="#71717A"
+                        strokeWidth={1.5}
+                      />
+                    )}
+
+                    {cardPhotos.length > 0 ? (
+                      <View
+                        className="absolute top-3 right-3 flex-row items-center gap-1 rounded-full bg-surface px-2.5 py-1"
+                        style={{
+                          borderWidth: StyleSheet.hairlineWidth,
+                          borderColor: "#E4E4E7",
+                        }}
+                      >
+                        <ImageIcon
+                          size={12}
+                          color="#09090B"
+                          strokeWidth={1.5}
+                        />
+                        <Text
+                          className="font-medium text-[11px] text-on-surface"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {cardPhotos.length}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {/* Card Body */}
+                  <View className="p-4 gap-3.5">
+                    {/* Site Name + Code Pill */}
+                    <View className="flex-row items-center justify-between gap-3">
+                      <Text
+                        numberOfLines={1}
+                        className="flex-1 font-medium text-[17px] leading-[22px] tracking-[-0.02em] text-on-surface"
+                      >
+                        {site.name}
+                      </Text>
+                      <View className="rounded-full bg-surface-tonal px-2.5 py-1">
+                        <Text
+                          className="font-medium text-[12px] text-on-surface-tonal"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {site.code}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <HairlineDivider />
+
+                    {/* 2x2 Grid: Location / Phase, Client / Site Manager */}
+                    <View className="gap-3">
+                      <View className="flex-row justify-between gap-4">
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-sans text-[12px] text-on-surface-muted">
+                            Location
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="font-sans text-[14px] text-on-surface"
+                          >
+                            {site.location || "—"}
+                          </Text>
+                        </View>
+                        <View className="flex-1 items-end gap-0.5">
+                          <Text className="font-sans text-[12px] text-on-surface-muted">
+                            Phase
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="font-sans text-[14px] text-on-surface"
+                          >
+                            {site.phaseLabel || "—"}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View className="flex-row justify-between gap-4">
+                        <View className="flex-1 gap-0.5">
+                          <Text className="font-sans text-[12px] text-on-surface-muted">
+                            Client
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="font-sans text-[14px] text-on-surface"
+                          >
+                            {clientDisplay}
+                          </Text>
+                        </View>
+                        <View className="flex-1 items-end gap-0.5">
+                          <Text className="font-sans text-[12px] text-on-surface-muted">
+                            Site manager
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            className="font-sans text-[14px] text-on-surface"
+                          >
+                            {site.manager.name}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </View>
                 </Pressable>
               );
             })}
           </View>
-
-          {loading ? (
-            <View className="items-center py-10">
-              <ActivityIndicator color="#09090B" />
-            </View>
-          ) : filteredSites.length === 0 ? (
-            <Text className="py-6 font-sans text-[13px] text-on-surface-muted">
-              {projects.length === 0
-                ? "No sites yet. Tap + to create your first site."
-                : "No sites match this filter."}
-            </Text>
-          ) : (
-            <View>
-              {filteredSites.map((site, idx) => {
-                const isPaused = site.status === "paused";
-                const statusText =
-                  site.status === "closed"
-                    ? "Closed"
-                    : isPaused
-                    ? "Paused"
-                    : "On Track";
-                const metaParts = [
-                  site.code,
-                  site.manager.name,
-                  site.phaseLabel || site.location,
-                ].filter(Boolean);
-
-                return (
-                  <View key={site.id}>
-                    <Pressable
-                      onPress={() => router.push(`/sites/${site.id}`)}
-                      className="flex-row items-center justify-between gap-3 py-4 active:opacity-75"
-                    >
-                      <View className="flex-1 gap-0.5">
-                        <Text className="font-medium text-[15px] leading-5 tracking-[-0.01em] text-on-surface">
-                          {site.name}
-                        </Text>
-                        <Text
-                          className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {metaParts.join(" · ")}
-                        </Text>
-                      </View>
-
-                      <View className="flex-row items-center gap-1.5">
-                        {isPaused && (
-                          <View className="h-1.5 w-1.5 rounded-full bg-accent" />
-                        )}
-                        <Text
-                          className={`font-sans text-[13px] leading-[18px] ${
-                            isPaused
-                              ? "text-on-surface"
-                              : "text-on-surface-muted"
-                          }`}
-                        >
-                          {statusText}
-                        </Text>
-                      </View>
-                    </Pressable>
-                    {idx < filteredSites.length - 1 && <HairlineDivider />}
-                  </View>
-                );
-              })}
-            </View>
-          )}
-        </View>
+        )}
       </ScrollView>
+
+      {/* Sort Options Modal */}
+      <Modal
+        visible={sortMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSortMenuOpen(false)}
+      >
+        <Pressable
+          onPress={() => setSortMenuOpen(false)}
+          className="flex-1 items-end bg-black/15 px-5 pt-32"
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            className="w-48 overflow-hidden rounded-2xl bg-surface py-1"
+            style={{
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: "#E4E4E7",
+            }}
+          >
+            {(
+              [
+                { id: "deadline", label: "Deadline (Soonest)" },
+                { id: "name", label: "Name (A–Z)" },
+                { id: "issues", label: "Most Issues" },
+              ] as const
+            ).map((opt, idx) => {
+              const selected = sortMode === opt.id;
+              return (
+                <View key={opt.id}>
+                  <Pressable
+                    onPress={() => {
+                      setSortMode(opt.id);
+                      setSortMenuOpen(false);
+                    }}
+                    className="flex-row items-center justify-between px-4 py-3 active:bg-surface-tonal"
+                  >
+                    <Text className="font-medium text-[14px] text-on-surface">
+                      {opt.label}
+                    </Text>
+                    {selected && (
+                      <Check size={14} color="#09090B" strokeWidth={1.75} />
+                    )}
+                  </Pressable>
+                  {idx < 2 && <HairlineDivider />}
+                </View>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }

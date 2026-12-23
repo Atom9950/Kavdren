@@ -8,6 +8,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   Text,
   useWindowDimensions,
   View,
@@ -21,8 +22,10 @@ import {
   ChevronRight,
   ClipboardCheck,
   Hash,
+  Image as ImageIcon,
   Layers,
   MapPin,
+  Package,
   Plus,
   User,
 } from "lucide-react-native";
@@ -121,19 +124,34 @@ function FeedPhotoCarousel({
     return (
       <Pressable
         onPress={onPressPhoto}
-        className="h-72 w-full overflow-hidden rounded-2xl bg-surface-tonal"
+        className="relative h-48 w-full overflow-hidden rounded-2xl bg-surface-tonal"
       >
         <Image
           source={{ uri: photos[0] }}
           className="h-full w-full"
           resizeMode="cover"
         />
+        <View
+          className="pointer-events-none absolute top-3 right-3 flex-row items-center gap-1 rounded-full bg-surface px-2.5 py-1"
+          style={{
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: "#E4E4E7",
+          }}
+        >
+          <ImageIcon size={12} color="#09090B" strokeWidth={1.5} />
+          <Text
+            className="font-medium text-[11px] text-on-surface"
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            1/1
+          </Text>
+        </View>
       </Pressable>
     );
   }
 
   return (
-    <View className="relative h-72 w-full overflow-hidden rounded-2xl bg-surface-tonal">
+    <View className="relative h-48 w-full overflow-hidden rounded-2xl bg-surface-tonal">
       <ScrollView
         horizontal
         pagingEnabled
@@ -150,20 +168,27 @@ function FeedPhotoCarousel({
           <Pressable
             key={`${uri}-${idx}`}
             onPress={onPressPhoto}
-            style={{ width: cardWidth, height: 288 }}
+            style={{ width: cardWidth, height: 192 }}
           >
             <Image
               source={{ uri }}
-              style={{ width: cardWidth, height: 288 }}
+              style={{ width: cardWidth, height: 192 }}
               resizeMode="cover"
             />
           </Pressable>
         ))}
       </ScrollView>
 
-      <View className="pointer-events-none absolute top-3 right-3 rounded-full bg-primary/80 px-2.5 py-1">
+      <View
+        className="pointer-events-none absolute top-3 right-3 flex-row items-center gap-1 rounded-full bg-surface px-2.5 py-1"
+        style={{
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: "#E4E4E7",
+        }}
+      >
+        <ImageIcon size={12} color="#09090B" strokeWidth={1.5} />
         <Text
-          className="font-medium text-[11px] text-on-primary"
+          className="font-medium text-[11px] text-on-surface"
           style={{ fontVariant: ["tabular-nums"] }}
         >
           {activeIdx + 1}/{photos.length}
@@ -472,7 +497,7 @@ export default function HomeScreen() {
             )}
           </View>
         ) : (
-          <View className="flex-1 -mx-5 -mb-10 bg-surface-tonal pt-1 pb-10 gap-2.5">
+          <View className="flex-1 -mx-5 -mb-10 bg-surface-tonal pt-2.5 pb-10 gap-2.5">
             {projects.map((project) => {
               const latestLog = project.dailyLogs?.[0];
               const cardPhotos = Array.from(
@@ -485,9 +510,9 @@ export default function HomeScreen() {
                 latestLog?.laborCount ?? project.workersRecruited ?? 0;
               const issueCount = project._count?.issues ?? 0;
               const requestCount = project._count?.materialRequests ?? 0;
-              const clientLocation = [
-                project.clientCompany || project.clientName,
-                project.location,
+              const codeClientLine = [
+                project.code,
+                project.clientName ? `Client: ${project.clientName}` : null,
               ]
                 .filter(Boolean)
                 .join(" · ");
@@ -496,172 +521,187 @@ export default function HomeScreen() {
                 <Pressable
                   key={project.id}
                   onPress={() => router.push(`/sites/${project.id}`)}
-                  className="bg-surface px-5 py-5 gap-3 active:opacity-90"
+                  className="bg-surface px-5 py-5 gap-3.5 active:opacity-90"
                 >
-                    {/* 1. Strava-Style Header: Avatar + Manager + Time + Location */}
-                    <View className="flex-row items-start gap-3">
+                  {/* 1. Site Manager + Status Pill */}
+                  <View className="flex-row items-center justify-between gap-3 px-2">
+                    <View className="flex-row items-center gap-3 flex-1">
                       <View className="h-10 w-10 items-center justify-center rounded-full bg-surface-tonal">
-                        <Text className="font-semibold text-[13px] text-on-surface">
+                        <Text className="font-medium text-[13px] text-on-surface">
                           {getInitials(project.manager.name)}
                         </Text>
                       </View>
                       <View className="flex-1 gap-0.5">
                         <Text
                           numberOfLines={1}
-                          className="font-semibold text-[15px] leading-5 text-on-surface"
+                          className="font-medium text-[15px] leading-5 text-on-surface"
                         >
                           {project.manager.name}
                         </Text>
-                        <View className="flex-row flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-0.5">
-                          <View className="flex-row items-center gap-1">
-                            <Hash size={12} color="#71717A" strokeWidth={1.5} />
-                            <Text
-                              className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
-                              style={{ fontVariant: ["tabular-nums"] }}
-                            >
-                              {project.code}
-                            </Text>
-                          </View>
-
-                          {project.location ? (
-                            <View className="flex-row items-center gap-1">
-                              <MapPin
-                                size={12}
-                                color="#71717A"
-                                strokeWidth={1.5}
-                              />
-                              <Text
-                                numberOfLines={1}
-                                className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
-                              >
-                                {project.location}
-                              </Text>
-                            </View>
-                          ) : null}
-                        </View>
-
-                        {project.clientCompany || project.clientName ? (
-                          <View className="flex-row flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-0.5">
-                            {project.clientCompany ? (
-                              <View className="flex-row items-center gap-1">
-                                <Building2
-                                  size={12}
-                                  color="#71717A"
-                                  strokeWidth={1.5}
-                                />
-                                <Text
-                                  numberOfLines={1}
-                                  className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
-                                >
-                                  {project.clientCompany}
-                                </Text>
-                              </View>
-                            ) : null}
-
-                            {project.clientName ? (
-                              <View className="flex-row items-center gap-1">
-                                <User
-                                  size={12}
-                                  color="#71717A"
-                                  strokeWidth={1.5}
-                                />
-                                <Text
-                                  numberOfLines={1}
-                                  className="font-sans text-[12px] leading-[16px] text-on-surface-muted"
-                                >
-                                  {project.clientName}
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
-                        ) : null}
+                        <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
+                          Site manager
+                        </Text>
                       </View>
                     </View>
 
-                    {/* 2. Bold Project Name */}
-                    <Text className="font-semibold text-[22px] leading-[28px] tracking-[-0.025em] text-on-surface">
+                    <View className="rounded-full bg-surface-tonal px-3 py-1.5">
+                      <Text className="font-medium text-[12px] text-on-surface-tonal">
+                        {STATUS_LABEL[project.status]}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* 2. Project Name + Phase Pill */}
+                  <View className="flex-row items-center justify-between gap-3 px-2">
+                    <Text
+                      numberOfLines={1}
+                      className="flex-1 font-medium text-[24px] leading-[30px] tracking-[-0.03em] text-on-surface"
+                    >
                       {project.name}
                     </Text>
 
-                    {/* 3. Three Stats in a Row (Right below title) */}
-                    <View className="flex-row gap-3">
-                      <View className="flex-1 gap-0.5">
-                        <Text className="font-sans text-[12px] text-on-surface-muted">
-                          Workers Today
-                        </Text>
-                        <Text
-                          className="font-semibold text-[18px] leading-[22px] text-on-surface"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {workersToday}
-                        </Text>
-                      </View>
-                      <View className="flex-1 gap-0.5">
-                        <Text className="font-sans text-[12px] text-on-surface-muted">
-                          Open Issues
-                        </Text>
-                        <Text
-                          className="font-semibold text-[18px] leading-[22px] text-on-surface"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {issueCount}
-                        </Text>
-                      </View>
-                      <View className="flex-1 gap-0.5">
-                        <Text className="font-sans text-[12px] text-on-surface-muted">
-                          Pending Requests
-                        </Text>
-                        <Text
-                          className="font-semibold text-[18px] leading-[22px] text-on-surface"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {requestCount}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* 4. Phase Banner (Strava highlight card style) */}
                     {project.phaseLabel ? (
-                      <View className="flex-row items-center gap-2.5 rounded-xl bg-surface-tonal px-3.5 py-2.5">
-                        <Layers size={16} color="#09090B" strokeWidth={1.5} />
+                      <View
+                        className="max-w-[140px] flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-1"
+                        style={{
+                          borderWidth: StyleSheet.hairlineWidth,
+                          borderColor: "#E4E4E7",
+                        }}
+                      >
+                        <Layers size={13} color="#09090B" strokeWidth={1.5} />
                         <Text
                           numberOfLines={1}
-                          className="flex-1 font-sans text-[14px] leading-[20px] text-on-surface"
+                          className="font-medium text-[12px] text-on-surface"
                         >
                           {project.phaseLabel}
                         </Text>
                       </View>
                     ) : null}
+                  </View>
 
-                    {/* 5. Swipeable Site Photos */}
+                  {/* 3. Company, Location, Code · Client */}
+                  <View className="gap-1.5 px-2">
+                    {project.clientCompany ? (
+                      <View className="flex-row items-center gap-2">
+                        <Building2 size={14} color="#09090B" strokeWidth={1.5} />
+                        <Text
+                          numberOfLines={1}
+                          className="flex-1 font-sans text-[14px] leading-5 text-on-surface"
+                        >
+                          {project.clientCompany}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {project.location ? (
+                      <View className="flex-row items-center gap-2">
+                        <MapPin size={14} color="#09090B" strokeWidth={1.5} />
+                        <Text
+                          numberOfLines={1}
+                          className="flex-1 font-sans text-[14px] leading-5 text-on-surface"
+                        >
+                          {project.location}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {codeClientLine ? (
+                      <Text
+                        numberOfLines={1}
+                        className="font-sans text-[12px] leading-4 text-on-surface-muted pt-0.5"
+                        style={{ fontVariant: ["tabular-nums"] }}
+                      >
+                        {codeClientLine}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  {/* 4. Centered 3-Column Stats with Hairline Dividers */}
+                  <View
+                    className="flex-row py-3"
+                    style={{
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderColor: "#E4E4E7",
+                    }}
+                  >
+                    <View
+                      className="flex-1 items-center gap-0.5"
+                      style={{
+                        borderRightWidth: StyleSheet.hairlineWidth,
+                        borderRightColor: "#E4E4E7",
+                      }}
+                    >
+                      <Text
+                        className="font-medium text-[20px] leading-[24px] text-on-surface"
+                        style={{ fontVariant: ["tabular-nums"] }}
+                      >
+                        {workersToday}
+                      </Text>
+                      <Text className="font-sans text-[12px] text-on-surface-muted">
+                        Workers today
+                      </Text>
+                    </View>
+
+                    <View
+                      className="flex-1 items-center gap-0.5"
+                      style={{
+                        borderRightWidth: StyleSheet.hairlineWidth,
+                        borderRightColor: "#E4E4E7",
+                      }}
+                    >
+                      <Text
+                        className="font-medium text-[20px] leading-[24px] text-on-surface"
+                        style={{ fontVariant: ["tabular-nums"] }}
+                      >
+                        {issueCount}
+                      </Text>
+                      <Text className="font-sans text-[12px] text-on-surface-muted">
+                        Open issues
+                      </Text>
+                    </View>
+
+                    <View className="flex-1 items-center gap-0.5">
+                      <Text
+                        className="font-medium text-[20px] leading-[24px] text-on-surface"
+                        style={{ fontVariant: ["tabular-nums"] }}
+                      >
+                        {requestCount}
+                      </Text>
+                      <Text className="font-sans text-[12px] text-on-surface-muted">
+                        Requests
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* 5. Site Photo or Placeholder */}
+                  {cardPhotos.length > 0 ? (
                     <FeedPhotoCarousel
                       photos={cardPhotos}
                       cardWidth={screenWidth - 40}
                       onPressPhoto={() => router.push(`/sites/${project.id}`)}
                     />
-
-                    {/* 6. Latest Work Update (max 2 lines) */}
-                    {latestLog?.workSummary ? (
-                      <Text
-                        numberOfLines={2}
-                        className="font-sans text-[14px] leading-[20px] text-on-surface"
-                      >
-                        {latestLog.workSummary}
+                  ) : (
+                    <View className="h-48 w-full flex-row items-center justify-center gap-2 rounded-2xl bg-surface-tonal">
+                      <ImageIcon size={20} color="#71717A" strokeWidth={1.5} />
+                      <Text className="font-sans text-[14px] text-on-surface-muted">
+                        Site photo
                       </Text>
-                    ) : null}
-
-                    {/* 7. Store Manager Name & Project Status */}
-                    <View className="flex-row items-center justify-between pt-1">
-                      <Text className="font-medium text-[12px] text-on-surface-muted">
-                        Store: {project.storeManager?.name || "Unassigned"}
-                      </Text>
-                      <View className="rounded-full bg-surface-tonal px-2.5 py-1">
-                        <Text className="font-medium text-[12px] text-on-surface-tonal">
-                          {STATUS_LABEL[project.status]}
-                        </Text>
-                      </View>
                     </View>
-                  </Pressable>
+                  )}
+
+                  {/* 6. Store Manager Footer */}
+                  <View className="flex-row items-center gap-2 px-2 pt-0.5">
+                    <Package size={14} color="#71717A" strokeWidth={1.5} />
+                    <Text
+                      numberOfLines={1}
+                      className="flex-1 font-sans text-[13px] text-on-surface-muted"
+                    >
+                      Store manager ·{" "}
+                      {project.storeManager?.name || "Unassigned"}
+                    </Text>
+                  </View>
+                </Pressable>
               );
             })}
           </View>
