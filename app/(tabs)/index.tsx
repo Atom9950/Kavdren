@@ -26,17 +26,6 @@ import { SiteCoreHeader } from "../../components/SiteCoreHeader";
 import { HairlineDivider } from "../../components/HairlineDivider";
 import { EmptyProjectsIllustration } from "../../components/EmptyProjectsIllustration";
 import {
-  ClientCardIcon,
-  CodeCardIcon,
-  CompanyCardIcon,
-  EmptyPhotoCardIcon,
-  LocationCardIcon,
-  PhaseCardIcon,
-  SiteTitleIcon,
-  StatusCardIcon,
-  StoreCardIcon,
-} from "../../components/CardIcons";
-import {
   ApprovalDeckIcon,
   IssueDeckIcon,
   SitesDeckIcon,
@@ -53,6 +42,7 @@ interface FeedProject {
   clientName: string | null;
   clientCompany: string | null;
   location: string | null;
+  projectType: string | null;
   phaseLabel: string | null;
   status: ProjectStatus;
   workersRecruited: number;
@@ -101,14 +91,43 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-function formatRelativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.max(1, Math.floor(diffMs / 60000));
-  if (mins < 60) return `Updated ${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `Updated ${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `Updated ${days}d ago`;
+function buildLiveSummary(
+  project: FeedProject,
+  workersToday: number,
+  issueCount: number,
+  requestCount: number
+): string {
+  const phase = project.phaseLabel?.trim() || "Active";
+  const latestSummary = project.dailyLogs?.[0]?.workSummary
+    ?.trim()
+    .replace(/[.]+$/, "");
+
+  const tail =
+    issueCount > 0 && requestCount > 0
+      ? `${issueCount} open ${issueCount === 1 ? "issue" : "issues"} and ${requestCount} pending ${requestCount === 1 ? "request" : "requests"}`
+      : issueCount > 0
+      ? `${issueCount} open ${issueCount === 1 ? "issue" : "issues"} awaiting resolution`
+      : requestCount > 0
+      ? `${requestCount} material ${requestCount === 1 ? "request" : "requests"} awaiting approval`
+      : "no open issues or pending stock requests";
+
+  if (project.status === "closed") {
+    return `${phase} phase completed with ${workersToday} workers on site; project closed with ${
+      issueCount === 0
+        ? "all site issues resolved"
+        : `${issueCount} open ${issueCount === 1 ? "issue" : "issues"} remaining`
+    }.`;
+  }
+
+  if (project.status === "paused") {
+    return `Site work paused during ${phase} phase; ${workersToday} workers assigned and ${tail}.`;
+  }
+
+  if (latestSummary) {
+    return `${latestSummary}; ${workersToday} workers active with ${tail}.`;
+  }
+
+  return `${phase} phase underway with ${workersToday} workers on site; ${tail}.`;
 }
 
 function FeedPhotoCarousel({
@@ -513,8 +532,8 @@ export default function HomeScreen() {
             )}
           </View>
         ) : (
-          <View className="flex-1 -mx-5 -mb-10 bg-surface-tonal pt-2.5 pb-10 gap-2.5">
-            {projects.map((project) => {
+          <View className="pt-4 gap-6">
+            {projects.map((project, idx) => {
               const latestLog = project.dailyLogs?.[0];
               const cardPhotos = Array.from(
                 new Set([
@@ -526,264 +545,126 @@ export default function HomeScreen() {
                 latestLog?.laborCount ?? project.workersRecruited ?? 0;
               const issueCount = project._count?.issues ?? 0;
               const requestCount = project._count?.materialRequests ?? 0;
+              const clientLocation = [
+                project.clientCompany || project.clientName,
+                project.location,
+              ]
+                .filter(Boolean)
+                .join(" · ");
 
               return (
-                <Pressable
-                  key={project.id}
-                  onPress={() => router.push(`/sites/${project.id}`)}
-                  className="bg-surface px-5 py-6 gap-5 active:opacity-90"
-                >
-                  {/* 1. Site Manager + Status Pill */}
-                  <View className="flex-row items-center justify-between gap-3">
-                    <View className="flex-row items-center gap-3.5 flex-1">
-                      <View className="h-14 w-14 items-center justify-center rounded-2xl bg-primary">
-                        <Text className="font-medium text-[17px] text-on-primary">
+                <View key={project.id}>
+                  <Pressable
+                    onPress={() => router.push(`/sites/${project.id}`)}
+                    className="gap-3 pb-6 active:opacity-85"
+                  >
+                    {/* 1. Site manager avatar, name & last update time */}
+                    <View className="flex-row items-center gap-2.5">
+                      <View className="h-9 w-9 items-center justify-center rounded-full bg-surface-tonal">
+                        <Text className="font-medium text-[12px] text-on-surface">
                           {getInitials(project.manager.name)}
                         </Text>
                       </View>
-                      <View className="flex-1 gap-0.5">
+                      <View className="flex-1">
                         <Text
                           numberOfLines={1}
                           className="font-medium text-[15px] leading-5 text-on-surface"
                         >
                           {project.manager.name}
                         </Text>
-                        <Text className="font-sans text-[12px] leading-4 text-on-surface-muted">
-                          Site manager
+                        <Text className="font-sans text-[12px] leading-[16px] text-on-surface-muted">
+                          Site Manager
                         </Text>
                       </View>
                     </View>
 
-                    <View
-                      className="flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-1.5"
-                      style={{
-                        borderWidth: StyleSheet.hairlineWidth,
-                        borderColor: "#E4E4E7",
-                      }}
-                    >
-                      <StatusCardIcon status={project.status} size={14} />
-                      <Text className="font-medium text-[12px] text-on-surface">
-                        {STATUS_LABEL[project.status]}
+                    {/* 2 & 3. Project Name (large, bold) + Client Name & Location */}
+                    <View className="gap-1">
+                      <Text className="font-semibold text-[28px] leading-[34px] tracking-[-0.03em] text-on-surface">
+                        {project.projectType
+                          ? `${project.name} — ${project.projectType}`
+                          : project.name}
                       </Text>
-                    </View>
-                  </View>
-
-                  {/* 2. Project Name with Subtle Accent Underline */}
-                  <View className="items-center py-1">
-                    <View className="flex-row items-center justify-center gap-2">
-                      <SiteTitleIcon size={24} color="#09090B" />
-                      <Text
-                        numberOfLines={1}
-                        className="font-semibold text-[24px] leading-[30px] tracking-[-0.03em] text-on-surface"
-                      >
-                        {project.name}
-                      </Text>
-                    </View>
-                    <View className="mt-1.5 h-[2px] w-24 rounded-full bg-accent" />
-                  </View>
-
-                  {/* 3. 2x2 Metadata Grid with Tinted Icon Circles & Center Divider */}
-                  <View className="flex-row pt-1">
-                    {/* Left Column: Company + Location */}
-                    <View
-                      className="flex-1 gap-4 pr-3"
-                      style={{
-                        borderRightWidth: StyleSheet.hairlineWidth,
-                        borderRightColor: "#E4E4E7",
-                      }}
-                    >
-                      <View className="flex-row items-center gap-2.5">
-                        <View
-                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                          style={{ backgroundColor: "#FFF5F0" }}
-                        >
-                          <CompanyCardIcon size={16} />
-                        </View>
-                        <View className="flex-1 gap-0.5">
-                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
-                            Company
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            className="font-medium text-[16px] leading-5 text-on-surface"
-                          >
-                            {project.clientCompany || "—"}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View className="flex-row items-center gap-2.5">
-                        <View
-                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                          style={{ backgroundColor: "#FFF5F0" }}
-                        >
-                          <LocationCardIcon size={16} />
-                        </View>
-                        <View className="flex-1 gap-0.5">
-                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
-                            Location
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            className="font-medium text-[16px] leading-5 text-on-surface"
-                          >
-                            {project.location || "—"}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-
-                    {/* Right Column: Client + Project code */}
-                    <View className="flex-1 gap-4 pl-3.5">
-                      <View className="flex-row items-center gap-2.5">
-                        <View
-                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                          style={{ backgroundColor: "#FFF5F0" }}
-                        >
-                          <ClientCardIcon size={16} />
-                        </View>
-                        <View className="flex-1 gap-0.5">
-                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
-                            Client
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            className="font-medium text-[16px] leading-5 text-on-surface"
-                          >
-                            {project.clientName || "—"}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View className="flex-row items-center gap-2.5">
-                        <View
-                          className="h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                          style={{ backgroundColor: "#FFF5F0" }}
-                        >
-                          <CodeCardIcon size={16} />
-                        </View>
-                        <View className="flex-1 gap-0.5">
-                          <Text className="font-sans text-[13px] leading-4 text-on-surface-muted">
-                            Project code
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            className="font-medium text-[16px] leading-5 text-on-surface"
-                            style={{ fontVariant: ["tabular-nums"] }}
-                          >
-                            {project.code}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* 4. Centered 3-Column Stats with Hairline Dividers */}
-                  <View
-                    className="flex-row py-3"
-                    style={{
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderColor: "#E4E4E7",
-                    }}
-                  >
-                    <View
-                      className="flex-1 items-center gap-0.5"
-                      style={{
-                        borderRightWidth: StyleSheet.hairlineWidth,
-                        borderRightColor: "#E4E4E7",
-                      }}
-                    >
-                      <Text
-                        className="font-medium text-[20px] leading-[24px] text-on-surface"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {workersToday}
-                      </Text>
-                      <Text className="font-sans text-[12px] text-on-surface-muted">
-                        Workers today
-                      </Text>
-                    </View>
-
-                    <View
-                      className="flex-1 items-center gap-0.5"
-                      style={{
-                        borderRightWidth: StyleSheet.hairlineWidth,
-                        borderRightColor: "#E4E4E7",
-                      }}
-                    >
-                      <Text
-                        className="font-medium text-[20px] leading-[24px] text-on-surface"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {issueCount}
-                      </Text>
-                      <Text className="font-sans text-[12px] text-on-surface-muted">
-                        Open issues
-                      </Text>
-                    </View>
-
-                    <View className="flex-1 items-center gap-0.5">
-                      <Text
-                        className="font-medium text-[20px] leading-[24px] text-on-surface"
-                        style={{ fontVariant: ["tabular-nums"] }}
-                      >
-                        {requestCount}
-                      </Text>
-                      <Text className="font-sans text-[12px] text-on-surface-muted">
-                        Requests
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* 5. Site Photo or Placeholder */}
-                  {cardPhotos.length > 0 ? (
-                    <FeedPhotoCarousel
-                      photos={cardPhotos}
-                      cardWidth={screenWidth - 40}
-                      onPressPhoto={() => router.push(`/sites/${project.id}`)}
-                    />
-                  ) : (
-                    <View className="h-64 w-full flex-row items-center justify-center gap-2 rounded-2xl bg-surface-tonal">
-                      <EmptyPhotoCardIcon size={24} />
-                      <Text className="font-sans text-[14px] text-on-surface-muted">
-                        Site photo
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* 6. Store Manager & Phase Footer */}
-                  <View className="flex-row items-center justify-between gap-3 pt-0.5">
-                    <View className="flex-1 flex-row items-center gap-2">
-                      <StoreCardIcon size={15} />
-                      <Text
-                        numberOfLines={1}
-                        className="flex-1 font-sans text-[13px] text-on-surface-muted"
-                      >
-                        Store manager ·{" "}
-                        {project.storeManager?.name || "Unassigned"}
-                      </Text>
-                    </View>
-
-                    {project.phaseLabel ? (
-                      <View
-                        className="max-w-[140px] flex-row items-center gap-1.5 rounded-full bg-surface px-3 py-1"
-                        style={{
-                          borderWidth: StyleSheet.hairlineWidth,
-                          borderColor: "#E4E4E7",
-                        }}
-                      >
-                        <PhaseCardIcon size={13} />
-                        <Text
-                          numberOfLines={1}
-                          className="font-medium text-[12px] text-on-surface"
-                        >
-                          {project.phaseLabel}
+                      {clientLocation ? (
+                        <Text className="font-sans text-[13px] leading-[18px] text-on-surface-muted">
+                          {clientLocation}
                         </Text>
-                      </View>
+                      ) : null}
+                    </View>
+
+                    {/* 4. Large Site Photo (only when available) */}
+                    {cardPhotos.length > 0 ? (
+                      <FeedPhotoCarousel
+                        photos={cardPhotos}
+                        cardWidth={screenWidth - 40}
+                        onPressPhoto={() => router.push(`/sites/${project.id}`)}
+                      />
                     ) : null}
-                  </View>
-                </Pressable>
+
+                    {/* 5. Three Stats in a Row */}
+                    <View className="flex-row gap-3 py-1">
+                      <View className="flex-1 gap-0.5">
+                        <Text className="font-medium text-[12px] text-on-surface-muted">
+                          Workers Today
+                        </Text>
+                        <Text
+                          className="font-semibold text-[15px] text-on-surface"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {workersToday}
+                        </Text>
+                      </View>
+                      <View className="flex-1 gap-0.5">
+                        <Text className="font-medium text-[12px] text-on-surface-muted">
+                          Open Issues
+                        </Text>
+                        <Text
+                          className="font-semibold text-[15px] text-on-surface"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {issueCount}
+                        </Text>
+                      </View>
+                      <View className="flex-1 gap-0.5">
+                        <Text className="font-medium text-[12px] text-on-surface-muted">
+                          Pending Requests
+                        </Text>
+                        <Text
+                          className="font-semibold text-[15px] text-on-surface"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {requestCount}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* 6. Live Dynamic Work Summary (max 2 lines) */}
+                    <Text
+                      numberOfLines={2}
+                      className="font-sans text-[13px] leading-[18px] text-on-surface"
+                    >
+                      {buildLiveSummary(
+                        project,
+                        workersToday,
+                        issueCount,
+                        requestCount
+                      )}
+                    </Text>
+
+                    {/* 7. Store Manager Name & Project Status */}
+                    <View className="flex-row items-center justify-between pt-1">
+                      <Text className="font-medium text-[12px] text-on-surface-muted">
+                        Store: {project.storeManager?.name || "Unassigned"}
+                      </Text>
+                      <View className="rounded-full bg-surface-tonal px-2.5 py-1">
+                        <Text className="font-medium text-[12px] text-on-surface-tonal">
+                          {STATUS_LABEL[project.status]}
+                        </Text>
+                      </View>
+                    </View>
+                  </Pressable>
+                  {idx < projects.length - 1 && <HairlineDivider />}
+                </View>
               );
             })}
           </View>
