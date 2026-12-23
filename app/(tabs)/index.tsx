@@ -30,6 +30,10 @@ import {
   IssueDeckIcon,
   SitesDeckIcon,
 } from "../../components/CarouselIcons";
+import {
+  CompanyCardIcon,
+  LocationCardIcon,
+} from "../../components/CardIcons";
 import { useAuth } from "../../contexts/AuthContext";
 import { apiRequest } from "../../lib/api";
 
@@ -545,12 +549,7 @@ export default function HomeScreen() {
                 latestLog?.laborCount ?? project.workersRecruited ?? 0;
               const issueCount = project._count?.issues ?? 0;
               const requestCount = project._count?.materialRequests ?? 0;
-              const clientLocation = [
-                project.clientCompany || project.clientName,
-                project.location,
-              ]
-                .filter(Boolean)
-                .join(" · ");
+              const companyLabel = project.clientCompany || project.clientName;
 
               return (
                 <View key={project.id}>
@@ -572,7 +571,10 @@ export default function HomeScreen() {
                         >
                           {project.manager.name}
                         </Text>
-                        <Text className="font-sans text-[12px] leading-[16px] text-on-surface-muted">
+                        <Text
+                          className="font-medium text-[12px] leading-[16px] text-on-surface-muted"
+                          style={{ fontFamily: "PlusJakartaSans_500Medium" }}
+                        >
                           Site Manager
                         </Text>
                       </View>
@@ -585,10 +587,31 @@ export default function HomeScreen() {
                           ? `${project.name} — ${project.projectType}`
                           : project.name}
                       </Text>
-                      {clientLocation ? (
-                        <Text className="font-sans text-[13px] leading-[18px] text-on-surface-muted">
-                          {clientLocation}
-                        </Text>
+                      {(companyLabel || project.location) ? (
+                        <View className="flex-row flex-wrap items-center gap-x-3.5 gap-y-1 pt-0.5">
+                          {companyLabel ? (
+                            <View className="flex-row items-center gap-1.5">
+                              <CompanyCardIcon size={14} />
+                              <Text
+                                className="font-medium text-[13px] leading-[18px] text-on-surface-muted"
+                                style={{ fontFamily: "PlusJakartaSans_500Medium" }}
+                              >
+                                {companyLabel}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {project.location ? (
+                            <View className="flex-row items-center gap-1.5">
+                              <LocationCardIcon size={14} />
+                              <Text
+                                className="font-medium text-[13px] leading-[18px] text-on-surface-muted"
+                                style={{ fontFamily: "PlusJakartaSans_500Medium" }}
+                              >
+                                {project.location}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
                       ) : null}
                     </View>
 
@@ -653,7 +676,10 @@ export default function HomeScreen() {
 
                     {/* 7. Store Manager Name & Project Status */}
                     <View className="flex-row items-center justify-between pt-1">
-                      <Text className="font-medium text-[12px] text-on-surface-muted">
+                      <Text
+                        className="font-medium text-[12px] text-on-surface-muted"
+                        style={{ fontFamily: "PlusJakartaSans_500Medium" }}
+                      >
                         Store: {project.storeManager?.name || "Unassigned"}
                       </Text>
                       <View className="rounded-full bg-surface-tonal px-2.5 py-1">

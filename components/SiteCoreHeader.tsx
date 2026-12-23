@@ -1,8 +1,8 @@
 import React from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Bell, Users } from "lucide-react-native";
 import { KavdrenLogo } from "./KavdrenLogo";
+import { NavbarBellIcon, NavbarTeamIcon } from "./CardIcons";
 import { useAuth } from "../contexts/AuthContext";
 
 interface SiteCoreHeaderProps {
@@ -70,7 +70,7 @@ export function SiteCoreHeader({
             accessibilityLabel="Team and Access"
             className="h-9 w-9 items-center justify-center rounded-full active:bg-surface-tonal"
           >
-            <Users size={20} color="#09090B" strokeWidth={1.5} />
+            <NavbarTeamIcon size={20} />
           </Pressable>
         )}
 
@@ -79,7 +79,7 @@ export function SiteCoreHeader({
           accessibilityLabel="Notifications"
           className="h-9 w-9 items-center justify-center rounded-full active:bg-surface-tonal"
         >
-          <Bell size={20} color="#09090B" strokeWidth={1.5} />
+          <NavbarBellIcon size={20} />
         </Pressable>
 
         <Pressable

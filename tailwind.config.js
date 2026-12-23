@@ -18,9 +18,9 @@ module.exports = {
         accent: "#FF4D00",
       },
       fontFamily: {
-        sans: ["Inter_400Regular"],
-        medium: ["Inter_500Medium"],
-        semibold: ["Inter_600SemiBold"],
+        sans: ["PlusJakartaSans_400Regular"],
+        medium: ["PlusJakartaSans_500Medium"],
+        semibold: ["PlusJakartaSans_600SemiBold"],
       },
     },
   },

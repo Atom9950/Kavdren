@@ -1,4 +1,5 @@
 import React from "react";
+import type { ColorValue } from "react-native";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 
 /**
@@ -312,6 +313,223 @@ export function StatusCardIcon({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </Svg>
+  );
+}
+
+/**
+ * Custom editorial SVG icons for the bottom navigation dock.
+ */
+export function DockHomeIcon({
+  size = 20,
+  color = "#09090B",
+  focused = false,
+}: {
+  size?: number;
+  color?: ColorValue;
+  focused?: boolean;
+}) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 10.5L12 4L20 10.5V19C20 19.55 19.55 20 19 20H5C4.45 20 4 19.55 4 19V10.5Z"
+        stroke={color}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M9.5 20V14.5C9.5 13.95 9.95 13.5 10.5 13.5H13.5C14.05 13.5 14.5 13.95 14.5 14.5V20"
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+      />
+      {focused ? <Circle cx={17.5} cy={5.5} r={1.6} fill="#FF4D00" /> : null}
+    </Svg>
+  );
+}
+
+export function DockSitesIcon({
+  size = 20,
+  color = "#09090B",
+  focused = false,
+}: {
+  size?: number;
+  color?: ColorValue;
+  focused?: boolean;
+}) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect
+        x={4.5}
+        y={5}
+        width={9.5}
+        height={15}
+        rx={1.5}
+        stroke={color}
+        strokeWidth={1.6}
+      />
+      <Path
+        d="M14 10H18.5C19.05 10 19.5 10.45 19.5 11V20H14"
+        stroke={color}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+      <Line
+        x1={7.5}
+        y1={9}
+        x2={11}
+        y2={9}
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+      />
+      <Line
+        x1={7.5}
+        y1={12.5}
+        x2={11}
+        y2={12.5}
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+      />
+      <Line
+        x1={7.5}
+        y1={16}
+        x2={11}
+        y2={16}
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+      />
+      {focused ? <Circle cx={18} cy={6} r={1.6} fill="#FF4D00" /> : null}
+    </Svg>
+  );
+}
+
+export function DockStockIcon({
+  size = 20,
+  color = "#09090B",
+  focused = false,
+}: {
+  size?: number;
+  color?: ColorValue;
+  focused?: boolean;
+}) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 3.5L19.5 7.8V16.2L12 20.5L4.5 16.2V7.8L12 3.5Z"
+        stroke={color}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M4.5 7.8L12 12L19.5 7.8"
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.4}
+        strokeLinejoin="round"
+      />
+      <Line
+        x1={12}
+        y1={12}
+        x2={12}
+        y2={20.5}
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.4}
+      />
+      {focused ? <Circle cx={18.5} cy={4.8} r={1.6} fill="#FF4D00" /> : null}
+    </Svg>
+  );
+}
+
+export function DockFinanceIcon({
+  size = 20,
+  color = "#09090B",
+  focused = false,
+}: {
+  size?: number;
+  color?: ColorValue;
+  focused?: boolean;
+}) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect
+        x={3.5}
+        y={5.5}
+        width={17}
+        height={13}
+        rx={2.5}
+        stroke={color}
+        strokeWidth={1.6}
+      />
+      <Line
+        x1={3.5}
+        y1={10}
+        x2={20.5}
+        y2={10}
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.4}
+      />
+      <Line
+        x1={7}
+        y1={14.5}
+        x2={12}
+        y2={14.5}
+        stroke={focused ? color : "#A1A1AA"}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+      />
+      {focused ? <Circle cx={18} cy={5} r={1.6} fill="#FF4D00" /> : null}
+    </Svg>
+  );
+}
+
+/**
+ * Custom editorial SVG icons for the top navigation bar.
+ */
+export function NavbarTeamIcon({ size = 20 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={9.5} cy={8} r={3.2} stroke="#09090B" strokeWidth={1.6} />
+      <Path
+        d="M3.5 19.5C3.5 16.2 6.2 14 9.5 14C12.8 14 15.5 16.2 15.5 19.5"
+        stroke="#09090B"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+      />
+      <Path
+        d="M15.2 5.2C16.8 5.6 18 7 18 8.7C18 10.4 16.8 11.8 15.2 12.2"
+        stroke="#A1A1AA"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+      <Path
+        d="M16.5 14.3C18.8 15 20.5 17 20.5 19.5"
+        stroke="#A1A1AA"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+      <Circle cx={19} cy={5.5} r={1.6} fill="#FF4D00" />
+    </Svg>
+  );
+}
+
+export function NavbarBellIcon({ size = 20 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M6.5 10.5C6.5 7.46 8.96 5 12 5C15.04 5 17.5 7.46 17.5 10.5C17.5 14.2 19 16 19.5 16.8H4.5C5 16 6.5 14.2 6.5 10.5Z"
+        stroke="#09090B"
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M10 19.2C10.4 20 11.15 20.5 12 20.5C12.85 20.5 13.6 20 14 19.2"
+        stroke="#A1A1AA"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+      <Circle cx={17.5} cy={5.5} r={1.6} fill="#FF4D00" />
     </Svg>
   );
 }

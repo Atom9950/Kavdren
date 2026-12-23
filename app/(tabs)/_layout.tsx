@@ -3,13 +3,15 @@ import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Tabs, useRouter } from "expo-router";
 import {
   AlertCircle,
-  Building2,
-  CreditCard,
   FileText,
-  Home,
-  Package,
   Plus,
 } from "lucide-react-native";
+import {
+  DockFinanceIcon,
+  DockHomeIcon,
+  DockSitesIcon,
+  DockStockIcon,
+} from "../../components/CardIcons";
 import { useAuth } from "../../contexts/AuthContext";
 import { HairlineDivider } from "../../components/HairlineDivider";
 
@@ -39,7 +41,7 @@ export default function TabLayout() {
             elevation: 0,
           },
           tabBarLabelStyle: {
-            fontFamily: "Inter_500Medium",
+            fontFamily: "PlusJakartaSans_500Medium",
             fontSize: 12,
             lineHeight: 14,
             marginTop: 2,
@@ -50,8 +52,8 @@ export default function TabLayout() {
           name="index"
           options={{
             title: "Home",
-            tabBarIcon: ({ color }) => (
-              <Home size={20} color={color} strokeWidth={1.5} />
+            tabBarIcon: ({ color, focused }) => (
+              <DockHomeIcon size={20} color={color} focused={focused} />
             ),
           }}
         />
@@ -60,8 +62,8 @@ export default function TabLayout() {
           options={{
             title: "Sites",
             href: canSeeSites ? undefined : null,
-            tabBarIcon: ({ color }) => (
-              <Building2 size={20} color={color} strokeWidth={1.5} />
+            tabBarIcon: ({ color, focused }) => (
+              <DockSitesIcon size={20} color={color} focused={focused} />
             ),
           }}
         />
@@ -87,8 +89,8 @@ export default function TabLayout() {
           name="stock"
           options={{
             title: "Stock",
-            tabBarIcon: ({ color }) => (
-              <Package size={20} color={color} strokeWidth={1.5} />
+            tabBarIcon: ({ color, focused }) => (
+              <DockStockIcon size={20} color={color} focused={focused} />
             ),
           }}
         />
@@ -97,8 +99,8 @@ export default function TabLayout() {
           options={{
             title: "Finance",
             href: canSeeFinance ? undefined : null,
-            tabBarIcon: ({ color }) => (
-              <CreditCard size={20} color={color} strokeWidth={1.5} />
+            tabBarIcon: ({ color, focused }) => (
+              <DockFinanceIcon size={20} color={color} focused={focused} />
             ),
           }}
         />
