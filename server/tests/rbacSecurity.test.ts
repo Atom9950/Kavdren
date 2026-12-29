@@ -1,6 +1,7 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import http from "node:http";
+import path from "node:path";
 import { execSync } from "node:child_process";
 import { neon } from "@neondatabase/serverless";
 import bcrypt from "bcryptjs";
@@ -46,7 +47,7 @@ async function run() {
 
   try {
     execSync("npx prisma migrate deploy", {
-      cwd: "E:/react-native-erp-lite/server",
+      cwd: path.resolve(import.meta.dirname, ".."),
       stdio: "inherit",
       env: { ...process.env },
     });
@@ -632,6 +633,307 @@ async function run() {
     assert.equal((await api(baseUrl, "/finance/orders", { method: "POST", token: tokenA, body: { projectId: siteBId, vendorId: vendor.id, totalAmount: 999 } })).status, 403);
     assert.equal((await api(baseUrl, `/projects/${siteAId}/members`, { method: "PUT", token: tokenA, body: { memberIds: [userAId, userBId] } })).status, 403);
     console.log("PASS: Two-user same-role site isolation verified");
+
+    // 13. Material request items must belong to same site or central stock (create & approve)
+    const siteBItem = await prisma.inventoryItem.create({
+      data: { sku: "SITEB-01", name: "Site B Item", unit: "pcs", quantity: 20, projectId: siteBId },
+    });
+    const centralItem = await prisma.inventoryItem.create({
+      data: { sku: "CENT-01", name: "Central Item", unit: "pcs", quantity: 20, projectId: null },
+    });
+
+    const mrRoleRes = await api(baseUrl, "/roles", {
+      method: "POST",
+      token: noRoleToken,
+      body: {
+        name: "MR & Stock Tester",
+        draftPolicy: {
+          scope: "all",
+          permissions: {
+            "projects.view": true,
+            "inventory.view": true,
+            "inventory.central_view": false,
+            "material_requests.view": true,
+            "material_requests.create": true,
+            "material_requests.approve": true,
+            "finance.orders_view": true,
+            "finance.orders_approve": true,
+            "finance.orders_deliver": true,
+            "finance.invoices_view": true,
+            "finance.invoices_pay": true,
+          },
+          fieldAccess: {
+            projects: { basic: "view", schedule: "view", team: "view", client: "hidden", budget: "hidden" },
+            inventory: { basic: "view", stock: "hidden" },
+            material_requests: { basic: "edit", details: "hidden" },
+            finance: { basic: "view", amounts: "hidden" },
+            issues: { basic: "view", details: "hidden" },
+            daily_logs: { basic: "view", details: "hidden" },
+            users: { basic: "view", contact: "hidden" },
+          },
+        },
+      },
+    });
+    assert.equal(mrRoleRes.status, 201);
+    const mrRoleId = mrRoleRes.data.role.id as string;
+    const mrPubRes = await api(baseUrl, `/roles/${mrRoleId}/publish`, {
+      method: "POST",
+      token: noRoleToken,
+    });
+    // Wait: material_requests.approve requires details != hidden; let's verify that fails (400) then set details='view'
+    assert.equal(mrPubRes.status, 400);
+    await api(baseUrl, `/roles/${mrRoleId}/publish`, {
+      method: "POST",
+      token: noRoleToken,
+      body: {
+        policy: {
+          scope: "all",
+          permissions: {
+            "projects.view": true,
+            "inventory.view": true,
+            "inventory.central_view": false,
+            "material_requests.view": true,
+            "material_requests.create": true,
+            "material_requests.approve": true,
+            "finance.orders_view": true,
+            "finance.orders_approve": true,
+            "finance.orders_deliver": true,
+            "finance.invoices_view": true,
+            "finance.invoices_pay": true,
+          },
+          fieldAccess: {
+            projects: { basic: "view", schedule: "view", team: "view", client: "hidden", budget: "hidden" },
+            inventory: { basic: "view", stock: "hidden" },
+            material_requests: { basic: "edit", details: "view" },
+            finance: { basic: "view", amounts: "view" },
+            issues: { basic: "view", details: "hidden" },
+            daily_logs: { basic: "view", details: "hidden" },
+            users: { basic: "view", contact: "hidden" },
+          },
+        },
+      },
+    });
+    await api(baseUrl, `/users/${userAId}/role`, {
+      method: "PATCH",
+      token: noRoleToken,
+      body: { roleId: mrRoleId },
+    });
+
+    // Respect inventory.central_view=false even for scope="all"
+    const allScopeInvRes = await api(baseUrl, "/inventory", { token: tokenA });
+    assert.equal(allScopeInvRes.status, 200);
+    assert.ok(
+      !allScopeInvRes.data.items.some((i: any) => i.projectId === null),
+      "All-sites role without central_view must not see central stock"
+    );
+
+    // Cross-site MR item rejected on create
+    const crossSiteMrCreate = await api(baseUrl, "/inventory/requests", {
+      method: "POST",
+      token: tokenA,
+      body: {
+        projectId: siteAId,
+        items: [{ inventoryItemId: siteBItem.id, quantity: 1 }],
+      },
+    });
+    assert.equal(crossSiteMrCreate.status, 403, "Cross-site MR item rejected on create");
+
+    // Central stock MR item allowed on create
+    const validMrCreate = await api(baseUrl, "/inventory/requests", {
+      method: "POST",
+      token: tokenA,
+      body: {
+        projectId: siteAId,
+        items: [{ inventoryItemId: centralItem.id, quantity: 2 }],
+      },
+    });
+    assert.equal(validMrCreate.status, 201);
+
+    // Nested inventoryItem in GET /inventory/requests strips hidden stock fields
+    const mrListRes = await api(baseUrl, "/inventory/requests", { token: tokenA });
+    assert.equal(mrListRes.status, 200);
+    assert.equal(
+      mrListRes.data.requests[0].items[0].inventoryItem.quantity,
+      undefined,
+      "Nested inventoryItem must strip hidden stock fields"
+    );
+
+    // Cross-site MR item rejected on approve (even if already in DB)
+    const crossSiteMrInDb = await prisma.materialRequest.create({
+      data: {
+        code: "MR-CROSS-DB",
+        projectId: siteAId,
+        requestedById: userAId,
+        items: { create: [{ inventoryItemId: siteBItem.id, quantity: 1 }] },
+      },
+    });
+    const crossSiteMrApprove = await api(
+      baseUrl,
+      `/inventory/requests/${crossSiteMrInDb.id}/approve`,
+      { method: "POST", token: tokenA }
+    );
+    assert.equal(crossSiteMrApprove.status, 403, "Cross-site MR item rejected on approve");
+    console.log("PASS: MR site/central validation, nested filtering & central_view for all-sites verified");
+
+    // 14. Field filtering on approve/reject/deliver/pay responses
+    const hiddenAmtRoleRes = await api(baseUrl, "/roles", {
+      method: "POST",
+      token: noRoleToken,
+      body: {
+        name: "Deliver & Pay Hidden Amounts",
+        draftPolicy: {
+          scope: "all",
+          permissions: {
+            "finance.orders_view": true,
+            "finance.orders_deliver": true,
+            "finance.invoices_view": true,
+            "finance.invoices_pay": true,
+          },
+          fieldAccess: {
+            projects: { basic: "view", schedule: "hidden", team: "hidden", client: "hidden", budget: "hidden" },
+            inventory: { basic: "view", stock: "hidden" },
+            material_requests: { basic: "view", details: "hidden" },
+            finance: { basic: "view", amounts: "hidden" },
+            issues: { basic: "view", details: "hidden" },
+            daily_logs: { basic: "view", details: "hidden" },
+            users: { basic: "view", contact: "hidden" },
+          },
+        },
+      },
+    });
+    const hiddenAmtRoleId = hiddenAmtRoleRes.data.role.id as string;
+    await api(baseUrl, `/roles/${hiddenAmtRoleId}/publish`, { method: "POST", token: noRoleToken });
+    await api(baseUrl, `/users/${userAId}/role`, {
+      method: "PATCH",
+      token: noRoleToken,
+      body: { roleId: hiddenAmtRoleId },
+    });
+
+    const approvedPo = await prisma.purchaseOrder.create({
+      data: { code: "PO-DEL-1", projectId: siteAId, vendorId: vendor.id, totalAmount: "777.00", status: "approved" },
+    });
+    const deliverRes = await api(baseUrl, `/finance/orders/${approvedPo.id}/deliver`, {
+      method: "POST",
+      token: tokenA,
+    });
+    assert.equal(deliverRes.status, 200);
+    assert.equal(deliverRes.data.order.totalAmount, undefined, "Deliver response strips hidden amounts");
+
+    const sentInv = await prisma.invoice.create({
+      data: { invoiceNumber: "INV-PAY-1", projectId: siteAId, partyName: "Client", subtotal: "500.00", total: "500.00", status: "sent" },
+    });
+    const payRes = await api(baseUrl, `/finance/invoices/${sentInv.id}/paid`, {
+      method: "POST",
+      token: tokenA,
+    });
+    assert.equal(payRes.status, 200);
+    assert.equal(payRes.data.invoice.total, undefined, "Pay response strips hidden amounts");
+    console.log("PASS: Field filtering on deliver/pay responses verified");
+
+    // 15. Create independent of Edit + View accepted on Create
+    const createOnlyRoleRes = await api(baseUrl, "/roles", {
+      method: "POST",
+      token: noRoleToken,
+      body: {
+        name: "Create Only Sites & Stock",
+        draftPolicy: {
+          scope: "all",
+          permissions: {
+            "projects.view": true,
+            "projects.create": true,
+            "projects.edit": false,
+            "inventory.view": true,
+            "inventory.create": true,
+            "inventory.edit": false,
+            "issues.view": true,
+            "issues.create": true,
+            "issues.edit": false,
+            "material_requests.view": true,
+          },
+          fieldAccess: {
+            projects: { basic: "view", team: "view", schedule: "view", client: "hidden", budget: "hidden" },
+            inventory: { basic: "view", stock: "view" },
+            material_requests: { basic: "view", details: "hidden" },
+            finance: { basic: "view", amounts: "hidden" },
+            issues: { basic: "view", details: "view" },
+            daily_logs: { basic: "view", details: "hidden" },
+            users: { basic: "view", contact: "hidden" },
+          },
+        },
+      },
+    });
+    const createOnlyRoleId = createOnlyRoleRes.data.role.id as string;
+    const createOnlyPubRes = await api(baseUrl, `/roles/${createOnlyRoleId}/publish`, {
+      method: "POST",
+      token: noRoleToken,
+    });
+    assert.equal(createOnlyPubRes.status, 200, "Create independent of Edit and View accepted on requiredForCreate");
+
+    await api(baseUrl, `/users/${userAId}/role`, {
+      method: "PATCH",
+      token: noRoleToken,
+      body: { roleId: createOnlyRoleId },
+    });
+    const createStockWithView = await api(baseUrl, "/inventory", {
+      method: "POST",
+      token: tokenA,
+      body: { sku: "VIEW-OK-1", name: "View Item", unit: "kg", quantity: 12, projectId: siteAId },
+    });
+    assert.equal(createStockWithView.status, 201, "Create accepts View-level fields");
+
+    const createIssueOnly = await api(baseUrl, "/issues", {
+      method: "POST",
+      token: tokenA,
+      body: { projectId: siteAId, title: "Issue without edit perm" },
+    });
+    assert.equal(createIssueOnly.status, 201, "Issues Create works without Issues Edit");
+
+    // Nested central item in GET /inventory/requests hides quantity when central_view=false even if stock='view'
+    const mrCentralCheck = await api(baseUrl, "/inventory/requests", { token: tokenA });
+    assert.equal(mrCentralCheck.status, 200);
+    const centralNested = mrCentralCheck.data.requests
+      .flatMap((r: any) => r.items)
+      .find((it: any) => it.inventoryItem.id === centralItem.id);
+    assert.ok(centralNested, "Central item present in MR list");
+    assert.equal(centralNested.inventoryItem.quantity, undefined, "Central item quantity stripped when central_view=false");
+    console.log("PASS: Create independent of Edit (sites, stock, issues) & nested quantity stripping verified");
+
+    // 16. Admin-only reactivate user API + Refresh higher rate limit
+    const nonAdminReactivate = await api(baseUrl, `/auth/reactivate/${userBId}`, {
+      method: "POST",
+      token: tokenA,
+    });
+    assert.equal(nonAdminReactivate.status, 403, "Non-Admin cannot reactivate user");
+
+    await api(baseUrl, `/auth/revoke/${userBId}`, { method: "POST", token: noRoleToken });
+    const loginWhileRevoked = await api(baseUrl, "/auth/login", {
+      method: "POST",
+      body: { email: "ownerb@test.local", password: "Password123!" },
+    });
+    assert.equal(loginWhileRevoked.status, 401);
+
+    const adminReactivate = await api(baseUrl, `/auth/reactivate/${userBId}`, {
+      method: "POST",
+      token: noRoleToken,
+    });
+    assert.equal(adminReactivate.status, 200);
+    const loginAfterReactivate = await api(baseUrl, "/auth/login", {
+      method: "POST",
+      body: { email: "ownerb@test.local", password: "Password123!" },
+    });
+    assert.equal(loginAfterReactivate.status, 200, "Reactivated user can log in again");
+
+    // Verify refresh has higher rate limit (> 25 calls without 429)
+    let curRefresh = loginAfterReactivate.data.refreshToken as string;
+    for (let i = 0; i < 30; i++) {
+      const r = await api(baseUrl, "/auth/refresh", {
+        method: "POST",
+        body: { refreshToken: curRefresh },
+      });
+      assert.equal(r.status, 200, `Refresh call ${i + 1} should not hit 25-req authLimiter`);
+      curRefresh = r.data.refreshToken as string;
+    }
+    console.log("PASS: Admin reactivate API & higher refresh rate limit verified");
 
     console.log("\nALL RBAC SECURITY TESTS PASSED!");
   } finally {

@@ -7,6 +7,7 @@ import {
   projectScopeWhere,
 } from "../middleware/projectAccess";
 import {
+  assertCreatableFields,
   assertWritableFields,
   filterRecordFields,
   filterRecordsFields,
@@ -74,14 +75,14 @@ router.post("/", requirePermission("issues.create"), async (req, res) => {
       .json({ error: parsed.error.issues[0]?.message || "Invalid issue report" });
   }
 
-  const fieldCheck = assertWritableFields(
+  const fieldCheck = assertCreatableFields(
     "issues",
     req.body as Record<string, unknown>,
     req.user!.policy
   );
   if (!fieldCheck.ok) {
     return res.status(403).json({
-      error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      error: `Field group "${fieldCheck.group}" is hidden for your role`,
     });
   }
 

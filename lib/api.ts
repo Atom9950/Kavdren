@@ -132,7 +132,9 @@ async function performSingleFlightRefresh(): Promise<string | null> {
       });
 
       if (!res.ok) {
-        await clearStoredTokens();
+        if (res.status === 401) {
+          await clearStoredTokens();
+        }
         return null;
       }
 

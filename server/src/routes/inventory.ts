@@ -12,6 +12,7 @@ import {
   projectScopeWhere,
 } from "../middleware/projectAccess";
 import {
+  assertCreatableFields,
   assertWritableFields,
   filterRecordFields,
   filterRecordsFields,
@@ -82,8 +83,7 @@ router.get(
       return res.json({ items });
     }
 
-    const canViewCentral =
-      policy.scope === "all" || policy.permissions["inventory.central_view"] === true;
+    const canViewCentral = policy.permissions["inventory.central_view"] === true;
 
     const items = await prisma.inventoryItem.findMany({
       where: canViewCentral
@@ -114,7 +114,7 @@ router.post(
     }
 
     const policy = req.user!.policy;
-    const fieldCheck = assertWritableFields(
+    const fieldCheck = assertCreatableFields(
       "inventory",
       req.body as Record<string, unknown>,
       policy
@@ -251,13 +251,36 @@ router.get(
       },
       orderBy: { createdAt: "desc" },
     });
-    res.json({
-      requests: filterRecordsFields(
+    const policy = req.user!.policy;
+    const hasInventoryView = policy.permissions["inventory.view"] === true;
+    const hasCentralView = policy.permissions["inventory.central_view"] === true;
+
+    const filtered = requests.map((r) => ({
+      ...filterRecordFields(
         "material_requests",
-        requests as unknown as Record<string, unknown>[],
-        req.user!.policy
+        r as unknown as Record<string, unknown>,
+        policy
       ),
-    });
+      items: r.items.map((item) => {
+        const canSeeStock =
+          hasInventoryView &&
+          (item.inventoryItem.projectId !== null || hasCentralView);
+        const filteredInv = filterRecordFields(
+          "inventory",
+          item.inventoryItem as unknown as Record<string, unknown>,
+          policy
+        );
+        if (!canSeeStock) {
+          delete (filteredInv as Record<string, unknown>).quantity;
+          delete (filteredInv as Record<string, unknown>).minThreshold;
+        }
+        return {
+          ...item,
+          inventoryItem: filteredInv,
+        };
+      }),
+    }));
+    res.json({ requests: filtered });
   }
 );
 
@@ -272,14 +295,14 @@ router.post(
         .json({ error: parsed.error.issues[0]?.message || "Invalid request" });
     }
 
-    const fieldCheck = assertWritableFields(
+    const fieldCheck = assertCreatableFields(
       "material_requests",
       req.body as Record<string, unknown>,
       req.user!.policy
     );
     if (!fieldCheck.ok) {
       return res.status(403).json({
-        error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+        error: `Field group "${fieldCheck.group}" is hidden for your role`,
       });
     }
 
@@ -289,6 +312,25 @@ router.post(
     }
     if (!access) {
       return res.status(403).json({ error: "You are not assigned to this site" });
+    }
+
+    const requestedItemIds = Array.from(
+      new Set(parsed.data.items.map((i) => i.inventoryItemId))
+    );
+    const inventoryItems = await prisma.inventoryItem.findMany({
+      where: { id: { in: requestedItemIds } },
+      select: { id: true, projectId: true },
+    });
+    if (inventoryItems.length !== requestedItemIds.length) {
+      return res.status(404).json({ error: "One or more inventory items not found" });
+    }
+    const invalidItem = inventoryItems.find(
+      (item) => item.projectId !== null && item.projectId !== parsed.data.projectId
+    );
+    if (invalidItem) {
+      return res.status(403).json({
+        error: "Material request items must belong to the same site or Central Store",
+      });
     }
 
     const request = await prisma.materialRequest.create({
@@ -335,6 +377,19 @@ router.post(
 
     try {
       const updated = await prisma.$transaction(async (tx) => {
+        const items = await tx.materialRequestItem.findMany({
+          where: { requestId },
+          include: { inventoryItem: { select: { id: true, projectId: true } } },
+        });
+        const invalidItem = items.find(
+          (i) =>
+            i.inventoryItem.projectId !== null &&
+            i.inventoryItem.projectId !== existing.projectId
+        );
+        if (invalidItem) {
+          throw new Error("INVALID_ITEM_SITE");
+        }
+
         const claimed = await tx.materialRequest.updateMany({
           where: { id: requestId, status: "pending" },
           data: { status: "approved", approvedById: req.user!.id },
@@ -342,10 +397,6 @@ router.post(
         if (claimed.count === 0) {
           throw new Error("NOT_PENDING");
         }
-
-        const items = await tx.materialRequestItem.findMany({
-          where: { requestId },
-        });
 
         for (const item of items) {
           const deducted = await tx.inventoryItem.updateMany({
@@ -363,8 +414,21 @@ router.post(
         return tx.materialRequest.findUnique({ where: { id: requestId } });
       });
 
-      res.json({ request: updated });
+      res.json({
+        request: updated
+          ? filterRecordFields(
+              "material_requests",
+              updated as unknown as Record<string, unknown>,
+              req.user!.policy
+            )
+          : null,
+      });
     } catch (err) {
+      if (err instanceof Error && err.message === "INVALID_ITEM_SITE") {
+        return res.status(403).json({
+          error: "Material request items must belong to the same site or Central Store",
+        });
+      }
       if (err instanceof Error && err.message === "NOT_PENDING") {
         return res.status(400).json({ error: "Request is not pending" });
       }
@@ -412,7 +476,15 @@ router.post(
     const request = await prisma.materialRequest.findUnique({
       where: { id: requestId },
     });
-    res.json({ request });
+    res.json({
+      request: request
+        ? filterRecordFields(
+            "material_requests",
+            request as unknown as Record<string, unknown>,
+            req.user!.policy
+          )
+        : null,
+    });
   }
 );
 

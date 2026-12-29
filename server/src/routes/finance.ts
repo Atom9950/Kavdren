@@ -8,6 +8,7 @@ import {
   projectScopeWhere,
 } from "../middleware/projectAccess";
 import {
+  assertCreatableFields,
   assertWritableFields,
   filterRecordFields,
   filterRecordsFields,
@@ -91,19 +92,25 @@ router.post("/vendors", requirePermission("finance.vendors_create"), async (req,
       .json({ error: parsed.error.issues[0]?.message || "Invalid vendor" });
   }
 
-  const fieldCheck = assertWritableFields(
+  const fieldCheck = assertCreatableFields(
     "finance",
     req.body as Record<string, unknown>,
     req.user!.policy
   );
   if (!fieldCheck.ok) {
     return res.status(403).json({
-      error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      error: `Field group "${fieldCheck.group}" is hidden for your role`,
     });
   }
 
   const vendor = await prisma.vendor.create({ data: parsed.data });
-  res.status(201).json({ vendor });
+  res.status(201).json({
+    vendor: filterRecordFields(
+      "finance",
+      vendor as unknown as Record<string, unknown>,
+      req.user!.policy
+    ),
+  });
 });
 
 router.get("/orders", requirePermission("finance.orders_view"), async (req, res) => {
@@ -132,14 +139,14 @@ router.post("/orders", requirePermission("finance.orders_create"), async (req, r
       .json({ error: parsed.error.issues[0]?.message || "Invalid purchase order" });
   }
 
-  const fieldCheck = assertWritableFields(
+  const fieldCheck = assertCreatableFields(
     "finance",
     req.body as Record<string, unknown>,
     req.user!.policy
   );
   if (!fieldCheck.ok) {
     return res.status(403).json({
-      error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      error: `Field group "${fieldCheck.group}" is hidden for your role`,
     });
   }
 
@@ -213,7 +220,15 @@ router.post(
     const order = await prisma.purchaseOrder.findUnique({
       where: { id: orderId },
     });
-    res.json({ order });
+    res.json({
+      order: order
+        ? filterRecordFields(
+            "finance",
+            order as unknown as Record<string, unknown>,
+            req.user!.policy
+          )
+        : null,
+    });
   }
 );
 
@@ -250,7 +265,15 @@ router.post(
     const order = await prisma.purchaseOrder.findUnique({
       where: { id: orderId },
     });
-    res.json({ order });
+    res.json({
+      order: order
+        ? filterRecordFields(
+            "finance",
+            order as unknown as Record<string, unknown>,
+            req.user!.policy
+          )
+        : null,
+    });
   }
 );
 
@@ -287,7 +310,15 @@ router.post(
     const order = await prisma.purchaseOrder.findUnique({
       where: { id: orderId },
     });
-    res.json({ order });
+    res.json({
+      order: order
+        ? filterRecordFields(
+            "finance",
+            order as unknown as Record<string, unknown>,
+            req.user!.policy
+          )
+        : null,
+    });
   }
 );
 
@@ -316,14 +347,14 @@ router.post("/invoices", requirePermission("finance.invoices_create"), async (re
       .json({ error: parsed.error.issues[0]?.message || "Invalid invoice" });
   }
 
-  const fieldCheck = assertWritableFields(
+  const fieldCheck = assertCreatableFields(
     "finance",
     req.body as Record<string, unknown>,
     req.user!.policy
   );
   if (!fieldCheck.ok) {
     return res.status(403).json({
-      error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      error: `Field group "${fieldCheck.group}" is hidden for your role`,
     });
   }
 
@@ -405,7 +436,15 @@ router.post(
     const invoice = await prisma.invoice.findUnique({
       where: { id: invoiceId },
     });
-    res.json({ invoice });
+    res.json({
+      invoice: invoice
+        ? filterRecordFields(
+            "finance",
+            invoice as unknown as Record<string, unknown>,
+            req.user!.policy
+          )
+        : null,
+    });
   }
 );
 

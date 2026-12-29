@@ -334,6 +334,28 @@ export const authService = {
     });
   },
 
+  async reactivateUserAccess(targetUserId: string) {
+    const target = await prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true },
+    });
+    if (!target) {
+      throw new Error("USER_NOT_FOUND");
+    }
+
+    return prisma.user.update({
+      where: { id: targetUserId },
+      data: { status: "active" },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        status: true,
+        roleId: true,
+      },
+    });
+  },
+
   async createInvitation(input: {
     email: string;
     name: string;

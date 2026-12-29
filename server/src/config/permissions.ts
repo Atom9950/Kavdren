@@ -426,21 +426,14 @@ export function validatePolicyForPublish(
     }
 
     const createPerm = `${mod.key}.create` as PermissionKey;
-    const editPerm = `${mod.key}.edit` as PermissionKey;
     if (
       PERMISSION_KEYS.includes(createPerm) &&
       policy.permissions[createPerm] === true
     ) {
-      if (
-        PERMISSION_KEYS.includes(editPerm) &&
-        policy.permissions[editPerm] !== true
-      ) {
-        errors.push(`${mod.label}: Create requires Edit to be enabled.`);
-      }
       for (const fg of mod.fieldGroups) {
-        if (fg.requiredForCreate && policy.fieldAccess[mod.key]?.[fg.key] !== "edit") {
+        if (fg.requiredForCreate && policy.fieldAccess[mod.key]?.[fg.key] === "hidden") {
           errors.push(
-            `${mod.label}: "${fg.label}" must be set to Edit when Create is enabled.`
+            `${mod.label}: "${fg.label}" cannot be Hidden when Create is enabled (choose View or Edit).`
           );
         }
       }
@@ -472,15 +465,15 @@ export function validatePolicyForPublish(
     policy.permissions["finance.invoices_create"] ||
     policy.permissions["finance.vendors_create"]
   ) {
-    if (policy.fieldAccess.finance?.basic !== "edit") {
-      errors.push("Finance: Document & Party must be set to Edit when Create is enabled.");
+    if (policy.fieldAccess.finance?.basic === "hidden") {
+      errors.push("Finance: Document & Party cannot be Hidden when Create is enabled.");
     }
     if (
       (policy.permissions["finance.orders_create"] ||
         policy.permissions["finance.invoices_create"]) &&
-      policy.fieldAccess.finance?.amounts !== "edit"
+      policy.fieldAccess.finance?.amounts === "hidden"
     ) {
-      errors.push("Finance: Amounts & Due Dates must be set to Edit when creating orders or invoices.");
+      errors.push("Finance: Amounts & Due Dates cannot be Hidden when creating orders or invoices.");
     }
   }
 

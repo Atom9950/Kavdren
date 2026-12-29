@@ -14,6 +14,14 @@ const authLimiter = rateLimit({
   message: { error: "Too many attempts. Please try again later." },
 });
 
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many refresh attempts. Please try again later." },
+});
+
 const setupSchema = z.object({
   companyName: z.string().trim().min(2).max(100),
   name: z.string().trim().min(2).max(80),
@@ -103,7 +111,7 @@ router.post("/login", authLimiter, async (req, res) => {
   }
 });
 
-router.post("/refresh", authLimiter, async (req, res) => {
+router.post("/refresh", refreshLimiter, async (req, res) => {
   const parsed = refreshSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "Refresh token is required" });
@@ -313,6 +321,25 @@ router.post(
         });
       }
       res.status(500).json({ error: "Failed to revoke user access" });
+    }
+  }
+);
+
+router.post(
+  "/reactivate/:userId",
+  authenticateUser,
+  requireSystemAdmin(),
+  async (req, res) => {
+    try {
+      const user = await authService.reactivateUserAccess(
+        String(req.params.userId)
+      );
+      res.json({ ok: true, user });
+    } catch (err) {
+      if (err instanceof Error && err.message === "USER_NOT_FOUND") {
+        return res.status(404).json({ error: "User not found" });
+      }
+      res.status(500).json({ error: "Failed to reactivate user access" });
     }
   }
 );

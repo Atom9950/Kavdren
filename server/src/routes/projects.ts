@@ -601,14 +601,14 @@ router.post(
         .json({ error: parsed.error.issues[0]?.message || "Invalid daily log" });
     }
 
-    const fieldCheck = assertWritableFields(
+    const fieldCheck = assertCreatableFields(
       "daily_logs",
       req.body as Record<string, unknown>,
       req.user!.policy
     );
     if (!fieldCheck.ok) {
       return res.status(403).json({
-        error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+        error: `Field group "${fieldCheck.group}" is hidden for your role`,
       });
     }
 

@@ -290,36 +290,40 @@ export default function AdminRolesPage() {
       [mod.key]: { ...(draftPolicy.fieldAccess[mod.key] ?? {}) },
     };
 
-    // When Create is enabled, automatically enable Edit (if present), lock required-for-create
-    // field groups to Edit, and clear optional field groups so Admin explicitly chooses
+    // When Create is enabled, ensure required-for-create field groups are not Hidden
+    // (View or Edit are both accepted on creation), and clear optional field groups
+    // so Admin explicitly chooses. Create stays independent of Edit.
     if (val && (permKey.endsWith(".create") || permKey === "finance.vendors_create")) {
-      const editKey = `${mod.key}.edit`;
-      if (mod.permissions.some((p) => p.key === editKey)) {
-        nextPermissions[editKey] = true;
-      }
       for (const fg of mod.fieldGroups) {
         if (fg.requiredForCreate) {
-          nextFieldAccess[mod.key][fg.key] = "edit";
+          if (nextFieldAccess[mod.key][fg.key] === "hidden" || !nextFieldAccess[mod.key][fg.key]) {
+            nextFieldAccess[mod.key][fg.key] = "view";
+          }
         } else {
           nextFieldAccess[mod.key][fg.key] = null;
         }
       }
     }
 
-    // Finance orders_create / invoices_create require both Document & Party and Amounts set to Edit
     if (
       val &&
       (permKey === "finance.orders_create" || permKey === "finance.invoices_create")
     ) {
-      nextFieldAccess.finance.basic = "edit";
-      nextFieldAccess.finance.amounts = "edit";
+      if (nextFieldAccess.finance.basic === "hidden" || !nextFieldAccess.finance.basic) {
+        nextFieldAccess.finance.basic = "view";
+      }
+      if (nextFieldAccess.finance.amounts === "hidden" || !nextFieldAccess.finance.amounts) {
+        nextFieldAccess.finance.amounts = "view";
+      }
     } else if (
       permKey === "finance.vendors_create" &&
       val &&
       !nextPermissions["finance.orders_create"] &&
       !nextPermissions["finance.invoices_create"]
     ) {
-      nextFieldAccess.finance.basic = "edit";
+      if (nextFieldAccess.finance.basic === "hidden" || !nextFieldAccess.finance.basic) {
+        nextFieldAccess.finance.basic = "view";
+      }
       nextFieldAccess.finance.amounts = null;
     }
 
@@ -600,9 +604,6 @@ export default function AdminRolesPage() {
                   <View className="gap-2.5">
                     {mod.permissions.map((perm) => {
                       const enabled = draftPolicy.permissions[perm.key] === true;
-                      const lockedByCreate =
-                        perm.key === `${mod.key}.edit` &&
-                        draftPolicy.permissions[`${mod.key}.create`] === true;
                       return (
                         <View
                           key={perm.key}
@@ -612,17 +613,10 @@ export default function AdminRolesPage() {
                             <Text className="text-sm text-on-surface">
                               {perm.label}
                             </Text>
-                            {lockedByCreate && (
-                              <Text className="text-[11px] text-on-surface-muted">
-                                Required when Create is enabled
-                              </Text>
-                            )}
                           </View>
                           <Switch
                             value={enabled}
-                            disabled={
-                              selectedRole.isSystemAdmin || lockedByCreate
-                            }
+                            disabled={selectedRole.isSystemAdmin}
                             onValueChange={(v) =>
                               togglePermission(mod, perm.key, v)
                             }
@@ -670,7 +664,7 @@ export default function AdminRolesPage() {
                         hasCreateEnabled &&
                         !fg.requiredForCreate &&
                         current === null;
-                      const lockedEditByCreate =
+                      const cannotBeHidden =
                         Boolean(fg.requiredForCreate) &&
                         (draftPolicy.permissions[`${mod.key}.create`] === true ||
                           (mod.key === "finance" &&
@@ -678,9 +672,10 @@ export default function AdminRolesPage() {
                               draftPolicy.permissions["finance.invoices_create"] === true ||
                               (fg.key === "basic" &&
                                 draftPolicy.permissions["finance.vendors_create"] === true))));
-                      const levels: FieldAccessLevel[] = fg.alwaysVisible
-                        ? ["view", "edit"]
-                        : ["hidden", "view", "edit"];
+                      const levels: FieldAccessLevel[] =
+                        fg.alwaysVisible || cannotBeHidden
+                          ? ["view", "edit"]
+                          : ["hidden", "view", "edit"];
 
                       return (
                         <View
@@ -696,9 +691,9 @@ export default function AdminRolesPage() {
                                 Basic identifying fields are always visible
                               </Text>
                             )}
-                            {lockedEditByCreate && (
+                            {cannotBeHidden && !fg.alwaysVisible && (
                               <Text className="text-[11px] text-on-surface-muted">
-                                Locked to Edit while Create is enabled
+                                Required on Create (View or Edit)
                               </Text>
                             )}
                             {needsChoice && (
@@ -711,9 +706,7 @@ export default function AdminRolesPage() {
                           <View className="flex-row rounded-lg bg-surface-tonal p-0.5">
                             {levels.map((lvl) => {
                               const active = current === lvl;
-                              const disabled =
-                                selectedRole.isSystemAdmin ||
-                                (lockedEditByCreate && lvl !== "edit");
+                              const disabled = selectedRole.isSystemAdmin;
                               return (
                                 <Pressable
                                   key={lvl}
