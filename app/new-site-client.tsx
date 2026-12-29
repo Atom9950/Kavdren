@@ -47,7 +47,9 @@ type SheetKind = "currency" | "contract_type" | "payment_terms" | null;
 
 export default function ClientInfoScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, fieldAccess } = useAuth();
+  const canClient = fieldAccess("projects", "client") !== "hidden";
+  const canBudget = fieldAccess("projects", "budget") !== "hidden";
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -95,18 +97,26 @@ export default function ClientInfoScreen() {
           workersRecruited: Number(draft.workersRecruited) || 0,
           workerBatchName: draft.workerBatchName || undefined,
           photoUrls: uploadedPhotoUrls,
-          clientName: fullName || company.trim() || undefined,
-          clientFirstName: firstName.trim() || undefined,
-          clientLastName: lastName.trim() || undefined,
-          clientCompany: company.trim() || undefined,
-          clientPhone: phone.trim() || undefined,
-          clientEmail: email.trim() || undefined,
-          clientLocation: location.trim() || undefined,
-          clientGstin: gstin.trim().toUpperCase() || undefined,
-          currency,
-          contractType,
-          paymentTerms,
-          budget: budget.trim() || undefined,
+          ...(canClient
+            ? {
+                clientName: fullName || company.trim() || undefined,
+                clientFirstName: firstName.trim() || undefined,
+                clientLastName: lastName.trim() || undefined,
+                clientCompany: company.trim() || undefined,
+                clientPhone: phone.trim() || undefined,
+                clientEmail: email.trim() || undefined,
+                clientLocation: location.trim() || undefined,
+                clientGstin: gstin.trim().toUpperCase() || undefined,
+              }
+            : {}),
+          ...(canBudget
+            ? {
+                currency,
+                contractType,
+                paymentTerms,
+                budget: budget.trim() || undefined,
+              }
+            : {}),
           managerId: draft.managerId || user.id,
           storeManagerId: draft.storeManagerId || undefined,
         }),
@@ -173,6 +183,8 @@ export default function ClientInfoScreen() {
             keyboardShouldPersistTaps="handled"
           >
             {/* 1. Large Borderless "Company" Input */}
+            {canClient && (
+            <>
             <View
               className="pb-2.5 gap-1"
               style={{
@@ -321,8 +333,11 @@ export default function ClientInfoScreen() {
                 />
               </View>
             </View>
+            </>
+            )}
 
             {/* 3. Commercials Section */}
+            {canBudget && (
             <View>
               <Text className="pb-2 font-medium text-[12px] uppercase tracking-wider text-on-surface-muted">
                 Commercials
@@ -422,8 +437,10 @@ export default function ClientInfoScreen() {
                 </View>
               </Pressable>
             </View>
+            )}
 
             {/* 4. Tax & Billing Section */}
+            {canClient && (
             <View>
               <Text className="pb-2 font-medium text-[12px] uppercase tracking-wider text-on-surface-muted">
                 Tax & Billing
@@ -457,6 +474,7 @@ export default function ClientInfoScreen() {
                 />
               </View>
             </View>
+            )}
           </ScrollView>
 
           {/* Fixed Black "Create Site" Button */}

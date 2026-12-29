@@ -1,9 +1,8 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { UserRole } from "@prisma/client";
 import { z } from "zod";
-import { authenticateUser, requireRole } from "../middleware/auth";
-import { authService } from "../services/authService";
+import { authenticateUser, requireSystemAdmin } from "../middleware/auth";
+import { authService, formatClientUser } from "../services/authService";
 
 const router = Router();
 
@@ -31,10 +30,14 @@ const refreshSchema = z.object({
   refreshToken: z.string().min(10),
 });
 
+const webLoginSchema = z.object({
+  token: z.string().min(16),
+});
+
 const inviteSchema = z.object({
   email: z.string().email(),
   name: z.string().trim().min(2).max(80),
-  role: z.nativeEnum(UserRole),
+  roleId: z.string().uuid(),
 });
 
 const activateSchema = z.object({
@@ -122,13 +125,59 @@ router.post("/logout", async (req, res) => {
 });
 
 router.get("/me", authenticateUser, (req, res) => {
-  res.json({ user: req.user });
+  const u = req.user!;
+  res.json({
+    user: formatClientUser(
+      {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role
+          ? {
+              ...u.role,
+              publishedPolicy: u.policy,
+            }
+          : null,
+      },
+      u.accessConfigured
+    ),
+  });
+});
+
+/**
+ * Generates a one-time, short-lived (5 min) token for Admin to open the web setup page from mobile.
+ */
+router.post(
+  "/web-link",
+  authenticateUser,
+  requireSystemAdmin(),
+  async (req, res) => {
+    const result = await authService.createWebLoginToken(req.user!.id);
+    res.status(201).json(result);
+  }
+);
+
+/**
+ * Exchanges the one-time web login token for a normal Admin session.
+ */
+router.post("/web-login", authLimiter, async (req, res) => {
+  const parsed = webLoginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Valid token is required" });
+  }
+
+  try {
+    const session = await authService.exchangeWebLoginToken(parsed.data.token);
+    res.json(session);
+  } catch {
+    res.status(401).json({ error: "Invalid or expired setup link" });
+  }
 });
 
 router.post(
   "/invite",
   authenticateUser,
-  requireRole(UserRole.admin),
+  requireSystemAdmin(),
   async (req, res) => {
     const parsed = inviteSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -148,6 +197,9 @@ router.post(
         return res
           .status(409)
           .json({ error: "A user with this email already exists" });
+      }
+      if (err instanceof Error && err.message === "ROLE_NOT_FOUND") {
+        return res.status(404).json({ error: "Selected role not found" });
       }
       res.status(500).json({ error: "Failed to create invitation" });
     }
@@ -202,7 +254,7 @@ router.post("/change-password", authenticateUser, async (req, res) => {
 router.post(
   "/reset-code",
   authenticateUser,
-  requireRole(UserRole.admin),
+  requireSystemAdmin(),
   async (req, res) => {
     const parsed = issueResetCodeSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -246,10 +298,22 @@ router.post("/reset-password", authLimiter, async (req, res) => {
 router.post(
   "/revoke/:userId",
   authenticateUser,
-  requireRole(UserRole.admin),
+  requireSystemAdmin(),
   async (req, res) => {
-    await authService.revokeUserAccess(String(req.params.userId));
-    res.json({ ok: true });
+    try {
+      await authService.revokeUserAccess(String(req.params.userId));
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof Error && err.message === "USER_NOT_FOUND") {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (err instanceof Error && err.message === "LAST_ACTIVE_ADMIN") {
+        return res.status(409).json({
+          error: "Cannot revoke the last active Admin",
+        });
+      }
+      res.status(500).json({ error: "Failed to revoke user access" });
+    }
   }
 );
 

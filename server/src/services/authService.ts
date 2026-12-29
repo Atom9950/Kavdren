@@ -1,55 +1,115 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { UserRole } from "@prisma/client";
 import { env } from "../config/env";
 import { prisma } from "../config/prisma";
+import {
+  emptyPolicy,
+  fullAdminPolicy,
+  normalizePolicy,
+} from "../config/permissions";
 
 const ACCESS_TOKEN_TTL = "15m";
 const REFRESH_TOKEN_DAYS = 30;
 const INVITE_HOURS = 48;
 const RESET_CODE_MINUTES = 60;
+const WEB_LOGIN_MINUTES = 5;
 
 function sha256(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-function signAccessToken(userId: string, role: UserRole): string {
-  return jwt.sign({ sub: userId, role }, env.jwtSecret, {
+function signAccessToken(userId: string): string {
+  return jwt.sign({ sub: userId }, env.jwtSecret, {
     expiresIn: ACCESS_TOKEN_TTL,
   });
 }
 
-async function issueSessionTokens(user: {
+const USER_WITH_ROLE_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  status: true,
+  role: {
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      isSystemAdmin: true,
+      policyVersion: true,
+      publishedPolicy: true,
+    },
+  },
+} as const;
+
+type UserWithRole = {
   id: string;
   name: string;
   email: string;
-  role: UserRole;
-}) {
-  const accessToken = signAccessToken(user.id, user.role);
+  role: {
+    id: string;
+    slug: string;
+    name: string;
+    isSystemAdmin: boolean;
+    policyVersion: number;
+    publishedPolicy: unknown;
+  } | null;
+};
+
+export function formatClientUser(
+  user: UserWithRole,
+  accessConfigured: boolean
+) {
+  const policy = user.role
+    ? user.role.isSystemAdmin
+      ? fullAdminPolicy()
+      : normalizePolicy(user.role.publishedPolicy)
+    : emptyPolicy();
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role
+      ? {
+          id: user.role.id,
+          slug: user.role.slug,
+          name: user.role.name,
+          isSystemAdmin: user.role.isSystemAdmin,
+          policyVersion: user.role.policyVersion,
+        }
+      : null,
+    scope: policy.scope,
+    permissions: policy.permissions,
+    fieldAccess: policy.fieldAccess,
+    policyVersion: user.role?.policyVersion ?? 0,
+    accessConfigured,
+  };
+}
+
+async function issueSessionTokens(user: UserWithRole) {
+  const accessToken = signAccessToken(user.id);
   const rawRefreshToken = crypto.randomBytes(48).toString("hex");
   const tokenHash = sha256(rawRefreshToken);
   const expiresAt = new Date(
     Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000
   );
 
-  await prisma.refreshToken.create({
-    data: {
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    },
-  });
+  const [, workspace] = await Promise.all([
+    prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      },
+    }),
+    prisma.workspace.findFirst({ select: { accessConfigured: true } }),
+  ]);
 
   return {
     accessToken,
     refreshToken: rawRefreshToken,
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    },
+    user: formatClientUser(user, workspace?.accessConfigured ?? false),
   };
 }
 
@@ -81,8 +141,13 @@ export const authService = {
         throw new Error("SETUP_LOCKED");
       }
 
+      const adminRole = await tx.role.findUnique({ where: { slug: "admin" } });
+      if (!adminRole) {
+        throw new Error("ADMIN_ROLE_MISSING");
+      }
+
       await tx.workspace.create({
-        data: { companyName: input.companyName.trim() },
+        data: { companyName: input.companyName.trim(), accessConfigured: false },
       });
 
       return tx.user.create({
@@ -90,10 +155,10 @@ export const authService = {
           name: input.name.trim(),
           email,
           passwordHash,
-          role: UserRole.admin,
+          roleId: adminRole.id,
           status: "active",
         },
-        select: { id: true, name: true, email: true, role: true },
+        select: USER_WITH_ROLE_SELECT,
       });
     });
 
@@ -102,7 +167,13 @@ export const authService = {
 
   async login(emailInput: string, password: string) {
     const email = emailInput.trim().toLowerCase();
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: {
+        ...USER_WITH_ROLE_SELECT,
+        passwordHash: true,
+      },
+    });
 
     if (!user || user.status !== "active") {
       throw new Error("INVALID_CREDENTIALS");
@@ -132,7 +203,7 @@ export const authService = {
       where: { tokenHash },
       include: {
         user: {
-          select: { id: true, name: true, email: true, role: true, status: true },
+          select: USER_WITH_ROLE_SELECT,
         },
       },
     });
@@ -172,29 +243,114 @@ export const authService = {
     });
   },
 
+  async createWebLoginToken(userId: string) {
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = sha256(rawToken);
+    const expiresAt = new Date(Date.now() + WEB_LOGIN_MINUTES * 60 * 1000);
+
+    await prisma.webLoginToken.create({
+      data: {
+        userId,
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    return { token: rawToken, expiresAt };
+  },
+
+  async exchangeWebLoginToken(rawToken: string) {
+    const tokenHash = sha256(rawToken.trim());
+    const now = new Date();
+
+    const user = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.webLoginToken.updateMany({
+        where: {
+          tokenHash,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+
+      if (claimed.count === 0) {
+        throw new Error("INVALID_WEB_TOKEN");
+      }
+
+      const record = await tx.webLoginToken.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            select: USER_WITH_ROLE_SELECT,
+          },
+        },
+      });
+
+      if (
+        !record ||
+        record.user.status !== "active" ||
+        !record.user.role?.isSystemAdmin
+      ) {
+        throw new Error("INVALID_WEB_TOKEN");
+      }
+
+      return record.user;
+    });
+
+    return issueSessionTokens(user);
+  },
+
   async revokeUserAccess(targetUserId: string) {
-    await prisma.$transaction([
-      prisma.user.update({
+    await prisma.$transaction(async (tx) => {
+      const target = await tx.user.findUnique({
+        where: { id: targetUserId },
+        include: { role: { select: { isSystemAdmin: true } } },
+      });
+      if (!target) {
+        throw new Error("USER_NOT_FOUND");
+      }
+
+      if (target.status === "active" && target.role?.isSystemAdmin) {
+        const otherActiveAdmins = await tx.user.count({
+          where: {
+            id: { not: targetUserId },
+            status: "active",
+            role: { isSystemAdmin: true },
+          },
+        });
+        if (otherActiveAdmins === 0) {
+          throw new Error("LAST_ACTIVE_ADMIN");
+        }
+      }
+
+      await tx.user.update({
         where: { id: targetUserId },
         data: { status: "suspended" },
-      }),
-      prisma.refreshToken.updateMany({
+      });
+      await tx.refreshToken.updateMany({
         where: { userId: targetUserId, revokedAt: null },
         data: { revokedAt: new Date() },
-      }),
-    ]);
+      });
+    });
   },
 
   async createInvitation(input: {
     email: string;
     name: string;
-    role: UserRole;
+    roleId: string;
     invitedById: string;
   }) {
     const email = input.email.trim().toLowerCase();
-    const existing = await prisma.user.findUnique({ where: { email } });
+    const [existing, role] = await Promise.all([
+      prisma.user.findUnique({ where: { email } }),
+      prisma.role.findUnique({ where: { id: input.roleId } }),
+    ]);
+
     if (existing) {
       throw new Error("USER_EXISTS");
+    }
+    if (!role) {
+      throw new Error("ROLE_NOT_FOUND");
     }
 
     // 96-bit cryptographically random invite code
@@ -206,7 +362,7 @@ export const authService = {
       data: {
         email,
         name: input.name.trim(),
-        role: input.role,
+        roleId: role.id,
         codeHash,
         invitedById: input.invitedById,
         expiresAt,
@@ -232,6 +388,7 @@ export const authService = {
           codeHash,
           email,
           usedAt: null,
+          cancelledAt: null,
           expiresAt: { gt: new Date() },
         },
         data: { usedAt: new Date() },
@@ -258,10 +415,10 @@ export const authService = {
           name: (input.name?.trim() || invite.name).trim(),
           email,
           passwordHash,
-          role: invite.role,
+          roleId: invite.roleId,
           status: "active",
         },
-        select: { id: true, name: true, email: true, role: true },
+        select: USER_WITH_ROLE_SELECT,
       });
     });
 

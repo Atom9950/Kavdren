@@ -1,11 +1,16 @@
 import { Router } from "express";
-import { IssuePriority, IssueStatus, UserRole } from "@prisma/client";
+import { IssuePriority, IssueStatus } from "@prisma/client";
 import { z } from "zod";
-import { authenticateUser, requireRole } from "../middleware/auth";
+import { authenticateUser, requirePermission } from "../middleware/auth";
 import {
   checkProjectAccess,
   projectScopeWhere,
 } from "../middleware/projectAccess";
+import {
+  assertWritableFields,
+  filterRecordFields,
+  filterRecordsFields,
+} from "../middleware/fieldAccess";
 import { prisma } from "../config/prisma";
 
 const router = Router();
@@ -27,7 +32,7 @@ const ALLOWED_FROM: Record<"in_progress" | "resolved", IssueStatus[]> = {
   resolved: [IssueStatus.open, IssueStatus.in_progress],
 };
 
-router.get("/", async (req, res) => {
+router.get("/", requirePermission("issues.view"), async (req, res) => {
   const projectId =
     typeof req.query.projectId === "string" ? req.query.projectId : undefined;
   const statusParam =
@@ -52,15 +57,32 @@ router.get("/", async (req, res) => {
     orderBy: { createdAt: "desc" },
   });
 
-  res.json({ issues });
+  res.json({
+    issues: filterRecordsFields(
+      "issues",
+      issues as unknown as Record<string, unknown>[],
+      req.user!.policy
+    ),
+  });
 });
 
-router.post("/", async (req, res) => {
+router.post("/", requirePermission("issues.create"), async (req, res) => {
   const parsed = createIssueSchema.safeParse(req.body);
   if (!parsed.success) {
     return res
       .status(400)
       .json({ error: parsed.error.issues[0]?.message || "Invalid issue report" });
+  }
+
+  const fieldCheck = assertWritableFields(
+    "issues",
+    req.body as Record<string, unknown>,
+    req.user!.policy
+  );
+  if (!fieldCheck.ok) {
+    return res.status(403).json({
+      error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+    });
   }
 
   const access = await checkProjectAccess(req.user!, parsed.data.projectId);
@@ -77,18 +99,35 @@ router.post("/", async (req, res) => {
       reportedById: req.user!.id,
     },
   });
-  res.status(201).json({ issue });
+  res.status(201).json({
+    issue: filterRecordFields(
+      "issues",
+      issue as unknown as Record<string, unknown>,
+      req.user!.policy
+    ),
+  });
 });
 
 router.patch(
   "/:id/status",
-  requireRole(UserRole.admin, UserRole.manager, UserRole.site_store),
+  requirePermission("issues.edit"),
   async (req, res) => {
     const parsed = updateStatusSchema.safeParse(req.body);
     if (!parsed.success) {
       return res
         .status(400)
         .json({ error: "Status must be 'in_progress' or 'resolved'" });
+    }
+
+    const fieldCheck = assertWritableFields(
+      "issues",
+      { status: parsed.data.status },
+      req.user!.policy
+    );
+    if (!fieldCheck.ok) {
+      return res.status(403).json({
+        error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      });
     }
 
     const issueId = String(req.params.id);
@@ -123,7 +162,15 @@ router.patch(
     }
 
     const issue = await prisma.issueReport.findUnique({ where: { id: issueId } });
-    res.json({ issue });
+    res.json({
+      issue: issue
+        ? filterRecordFields(
+            "issues",
+            issue as unknown as Record<string, unknown>,
+            req.user!.policy
+          )
+        : null,
+    });
   }
 );
 

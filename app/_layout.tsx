@@ -1,6 +1,7 @@
 import "../global.css";
 import React, { useEffect } from "react";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Platform } from "react-native";
+import { Stack, useGlobalSearchParams, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -20,14 +21,21 @@ function RootNavigator() {
   const { user, isLoading, needsSetup } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const params = useGlobalSearchParams<{ token?: string }>();
 
   useEffect(() => {
     if (isLoading) return;
 
     const currentRoute = segments[0] ?? "";
     const inAuthGroup = AUTH_ROUTES.has(currentRoute);
+    const inAdminRoles = currentRoute === "admin";
+    const inWaiting = currentRoute === "waiting-access";
 
     if (!user) {
+      // Allow /admin/roles?token=... to exchange its one-time web login link
+      if (inAdminRoles && typeof params.token === "string" && params.token.length > 0) {
+        return;
+      }
       if (needsSetup && currentRoute !== "setup") {
         router.replace("/setup");
       } else if (!needsSetup && !inAuthGroup) {
@@ -36,10 +44,31 @@ function RootNavigator() {
       return;
     }
 
-    if (inAuthGroup) {
+    const isAdmin = Boolean(user.role?.isSystemAdmin);
+    const hasAccess = Boolean(user.role) && (user.accessConfigured || isAdmin);
+
+    if (!user.role || (!user.accessConfigured && !isAdmin)) {
+      if (!inWaiting) {
+        router.replace("/waiting-access");
+      }
+      return;
+    }
+
+    if (isAdmin && !user.accessConfigured) {
+      if (Platform.OS === "web") {
+        if (!inAdminRoles) {
+          router.replace("/admin/roles");
+        }
+      } else if (!inWaiting) {
+        router.replace("/waiting-access");
+      }
+      return;
+    }
+
+    if (hasAccess && (inAuthGroup || inWaiting)) {
       router.replace("/(tabs)");
     }
-  }, [user, isLoading, needsSetup, segments, router]);
+  }, [user, isLoading, needsSetup, segments, router, params.token]);
 
   if (isLoading) {
     return <KavdrenSplash />;
@@ -57,6 +86,8 @@ function RootNavigator() {
       <Stack.Screen name="activate" />
       <Stack.Screen name="setup" />
       <Stack.Screen name="reset-password" />
+      <Stack.Screen name="waiting-access" />
+      <Stack.Screen name="admin/roles" />
       <Stack.Screen name="team" />
       <Stack.Screen name="approvals" />
       <Stack.Screen name="sites/[id]" />

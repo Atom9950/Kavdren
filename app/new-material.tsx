@@ -24,12 +24,12 @@ interface SiteOption {
 
 export default function NewMaterialScreen() {
   const router = useRouter();
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
+  const { can } = useAuth();
+  const canEditCentral = can("inventory.central_edit");
 
   const [sites, setSites] = useState<SiteOption[]>([]);
-  const [selectedSiteIdx, setSelectedSiteIdx] = useState(0); // -1 = Central Store (admin only)
-  const [useCentralStore, setUseCentralStore] = useState(isAdmin);
+  const [selectedSiteIdx, setSelectedSiteIdx] = useState(0); // -1 = Central Store
+  const [useCentralStore, setUseCentralStore] = useState(canEditCentral);
 
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
@@ -43,17 +43,17 @@ export default function NewMaterialScreen() {
     apiRequest<{ projects: SiteOption[] }>("/projects")
       .then((res) => {
         setSites(res.projects);
-        if (!isAdmin && res.projects.length > 0) {
+        if (!canEditCentral && res.projects.length > 0) {
           setUseCentralStore(false);
           setLocation(res.projects[0].name);
         }
       })
       .catch(() => {});
-  }, [isAdmin]);
+  }, [canEditCentral]);
 
   const cycleSite = () => {
     if (sites.length === 0) return;
-    if (isAdmin && !useCentralStore && selectedSiteIdx === sites.length - 1) {
+    if (canEditCentral && !useCentralStore && selectedSiteIdx === sites.length - 1) {
       setUseCentralStore(true);
       setLocation("Central Store");
       return;
@@ -71,7 +71,7 @@ export default function NewMaterialScreen() {
     }
 
     const selectedSite = useCentralStore ? null : sites[selectedSiteIdx];
-    if (!isAdmin && !selectedSite) {
+    if (!canEditCentral && !selectedSite) {
       Alert.alert(
         "No assigned site",
         "You must be assigned to a site before adding materials."

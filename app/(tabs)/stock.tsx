@@ -41,9 +41,12 @@ interface MaterialRequest {
 
 export default function StockScreen() {
   const router = useRouter();
-  const { user } = useAuth();
-  const canEditStock = user?.role !== "accounts";
-  const canApprove = user?.role === "admin" || user?.role === "manager";
+  const { can } = useAuth();
+  const canEditStock =
+    can("inventory.create") ||
+    can("inventory.edit") ||
+    can("inventory.central_edit");
+  const canApprove = can("material_requests.approve");
 
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [requests, setRequests] = useState<MaterialRequest[]>([]);

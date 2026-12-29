@@ -8,13 +8,6 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-enum UserRole {
-  admin
-  manager
-  site_store
-  accounts
-}
-
 enum UserStatus {
   active
   suspended
@@ -59,12 +52,49 @@ enum IssueStatus {
 }
 
 model Workspace {
-  id          String   @id @default(uuid()) @db.Uuid
-  companyName String
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id               String   @id @default(uuid()) @db.Uuid
+  companyName      String
+  accessConfigured Boolean  @default(false) @map("access_configured")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("workspaces")
+}
+
+model Role {
+  id              String   @id @default(uuid()) @db.Uuid
+  slug            String   @unique
+  name            String   @unique
+  description     String?
+  isSystemAdmin   Boolean  @default(false) @map("is_system_admin")
+  isSystem        Boolean  @default(false) @map("is_system")
+  publishedPolicy Json     @map("published_policy")
+  draftPolicy     Json?    @map("draft_policy")
+  policyVersion   Int      @default(1) @map("policy_version")
+  publishedAt     DateTime @default(now()) @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  users       User[]
+  invitations UserInvitation[]
+  auditLogs   RoleAuditLog[]
+
+  @@map("roles")
+}
+
+model RoleAuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  actor     User     @relation("RoleAuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  roleId    String?  @map("role_id") @db.Uuid
+  role      Role?    @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  roleName  String   @map("role_name")
+  action    String
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("role_audit_logs")
 }
 
 model User {
@@ -72,18 +102,22 @@ model User {
   name         String
   email        String     @unique
   passwordHash String     @map("password_hash")
-  role         UserRole
+  roleId       String?    @map("role_id") @db.Uuid
+  role         Role?      @relation(fields: [roleId], references: [id], onDelete: Restrict)
   status       UserStatus @default(active)
   lastLogin    DateTime?  @map("last_login") @db.Timestamptz(6)
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   refreshTokens      RefreshToken[]
+  webLoginTokens     WebLoginToken[]
   sentInvites        UserInvitation[]      @relation("InvitedBy")
   resetTokens        PasswordResetToken[]  @relation("ResetTarget")
   issuedResetTokens  PasswordResetToken[]  @relation("ResetIssuer")
   managedProjects    Project[]             @relation("ProjectManager")
   storeProjects      Project[]             @relation("ProjectStoreManager")
+  projectMemberships ProjectMember[]
+  roleAuditLogs      RoleAuditLog[]        @relation("RoleAuditActor")
   dailyLogs          DailyProgressReport[]
   reportedIssues     IssueReport[]
   materialRequests   MaterialRequest[]     @relation("RequestedBy")
@@ -98,15 +132,29 @@ model UserInvitation {
   id          String    @id @default(uuid()) @db.Uuid
   email       String
   name        String
-  role        UserRole
+  roleId      String?   @map("role_id") @db.Uuid
+  role        Role?     @relation(fields: [roleId], references: [id], onDelete: Restrict)
   codeHash    String    @unique @map("code_hash")
   invitedById String    @map("invited_by_id") @db.Uuid
   invitedBy   User      @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
   usedAt      DateTime? @map("used_at") @db.Timestamptz(6)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("user_invitations")
+}
+
+model WebLoginToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("web_login_tokens")
 }
 
 model PasswordResetToken {
@@ -174,8 +222,21 @@ model Project {
   materialRequests MaterialRequest[]
   purchaseOrders   PurchaseOrder[]
   invoices         Invoice[]
+  members          ProjectMember[]
 
   @@map("projects")
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([projectId, userId])
+  @@map("project_members")
 }
 
 model DailyProgressReport {

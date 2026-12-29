@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,22 +17,30 @@ import { useRouter } from "expo-router";
 import { Share as ShareIcon } from "lucide-react-native";
 import { apiRequest } from "../lib/api";
 
-type RoleOption = "site_store" | "manager" | "accounts" | "admin";
-
-const ROLE_OPTIONS: { id: RoleOption; label: string }[] = [
-  { id: "site_store", label: "Store Manager" },
-  { id: "manager", label: "Site Manager" },
-  { id: "accounts", label: "Accounts" },
-  { id: "admin", label: "Admin" },
-];
+interface RoleOption {
+  id: string;
+  name: string;
+  isSystemAdmin: boolean;
+}
 
 export default function InviteMemberScreen() {
   const router = useRouter();
 
+  const [roles, setRoles] = useState<RoleOption[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<RoleOption>("site_store");
+  const [roleId, setRoleId] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    apiRequest<{ roles: RoleOption[] }>("/roles")
+      .then((res) => {
+        setRoles(res.roles);
+        const firstNonAdmin = res.roles.find((r) => !r.isSystemAdmin) ?? res.roles[0];
+        if (firstNonAdmin) setRoleId(firstNonAdmin.id);
+      })
+      .catch(() => {});
+  }, []);
 
   const [activeInvite, setActiveInvite] = useState<{
     email: string;
@@ -41,8 +49,8 @@ export default function InviteMemberScreen() {
   } | null>(null);
 
   const handleGenerate = async () => {
-    if (!name.trim() || !email.trim()) {
-      Alert.alert("Missing fields", "Enter the member's full name and work email.");
+    if (!name.trim() || !email.trim() || !roleId) {
+      Alert.alert("Missing fields", "Enter the member's full name, work email, and role.");
       return;
     }
 
@@ -55,13 +63,13 @@ export default function InviteMemberScreen() {
           body: JSON.stringify({
             name: name.trim(),
             email: email.trim(),
-            role,
+            roleId,
           }),
         }
       );
 
       const roleLabel =
-        ROLE_OPTIONS.find((r) => r.id === role)?.label || role;
+        roles.find((r) => r.id === roleId)?.name || "Member";
 
       setActiveInvite({
         email: email.trim().toLowerCase(),
@@ -155,12 +163,12 @@ export default function InviteMemberScreen() {
                 Role
               </Text>
               <View className="flex-row flex-wrap gap-2">
-                {ROLE_OPTIONS.map((opt) => {
-                  const active = role === opt.id;
+                {roles.map((opt) => {
+                  const active = roleId === opt.id;
                   return (
                     <Pressable
                       key={opt.id}
-                      onPress={() => setRole(opt.id)}
+                      onPress={() => setRoleId(opt.id)}
                       className={`rounded-full px-4 py-2 ${
                         active ? "bg-primary" : "bg-surface-tonal"
                       }`}
@@ -170,7 +178,7 @@ export default function InviteMemberScreen() {
                           active ? "text-on-primary" : "text-on-surface-tonal"
                         }`}
                       >
-                        {opt.label}
+                        {opt.name}
                       </Text>
                     </Pressable>
                   );

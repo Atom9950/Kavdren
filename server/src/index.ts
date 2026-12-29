@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { env } from "./config/env";
 import authRoutes from "./routes/auth";
 import userRoutes from "./routes/users";
+import roleRoutes from "./routes/roles";
 import projectRoutes from "./routes/projects";
 import inventoryRoutes from "./routes/inventory";
 import financeRoutes from "./routes/finance";
@@ -36,6 +37,7 @@ app.get("/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/roles", roleRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/finance", financeRoutes);
@@ -47,7 +49,11 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Internal server error" });
 });
 
-app.listen(env.port, () => {
-  console.log(`Kavdren server listening on http://localhost:${env.port}`);
-});
+export { app };
+
+if (process.env.NODE_ENV !== "test") {
+  app.listen(env.port, () => {
+    console.log(`Kavdren server listening on http://localhost:${env.port}`);
+  });
+}
 

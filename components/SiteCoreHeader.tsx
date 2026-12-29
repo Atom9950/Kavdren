@@ -29,7 +29,7 @@ export function SiteCoreHeader({
   initials,
 }: SiteCoreHeaderProps) {
   const router = useRouter();
-  const { user, signOut } = useAuth();
+  const { user, isAdmin, can, signOut } = useAuth();
   const displayInitials = initials || getInitials(user?.name);
 
   const handleProfilePress = () => {
@@ -39,8 +39,11 @@ export function SiteCoreHeader({
     }
 
     const actions = [
-      ...(user?.role === "admin"
+      ...(isAdmin || can("users.view")
         ? [{ text: "Team & Access", onPress: () => router.push("/team") }]
+        : []),
+      ...(isAdmin
+        ? [{ text: "Role Setup", onPress: () => router.push("/admin/roles") }]
         : []),
       { text: "Sign Out", style: "destructive" as const, onPress: () => signOut() },
       { text: "Close", style: "cancel" as const },
@@ -48,7 +51,7 @@ export function SiteCoreHeader({
 
     Alert.alert(
       user?.name || "Kavdren User",
-      user ? `${user.email} · ${user.role}` : "Workspace Member",
+      user ? `${user.email} · ${user.role?.name ?? "No Role"}` : "Workspace Member",
       actions
     );
   };
@@ -64,7 +67,7 @@ export function SiteCoreHeader({
       </Pressable>
 
       <View className="flex-row items-center gap-2">
-        {user?.role === "admin" && (
+        {(isAdmin || can("users.view")) && (
           <Pressable
             onPress={() => router.push("/team")}
             accessibilityLabel="Team and Access"

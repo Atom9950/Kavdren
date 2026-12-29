@@ -1,9 +1,17 @@
+import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
 
 function resolveApiUrl(): string {
   if (process.env.EXPO_PUBLIC_API_URL) {
     return process.env.EXPO_PUBLIC_API_URL;
+  }
+  if (
+    Platform.OS === "web" &&
+    typeof window !== "undefined" &&
+    window.location?.hostname
+  ) {
+    return `${window.location.protocol}//${window.location.hostname}:4000/api`;
   }
   const hostUri = Constants.expoConfig?.hostUri;
   if (hostUri) {
@@ -18,11 +26,26 @@ export const API_URL = resolveApiUrl();
 const ACCESS_TOKEN_KEY = "kavdren_access_token";
 const REFRESH_TOKEN_KEY = "kavdren_refresh_token";
 
+export type FieldAccessLevel = "hidden" | "view" | "edit";
+
+export interface AuthRole {
+  id: string;
+  slug: string;
+  name: string;
+  isSystemAdmin: boolean;
+  policyVersion: number;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role: "admin" | "manager" | "site_store" | "accounts";
+  role: AuthRole | null;
+  scope: "all" | "assigned";
+  permissions: Record<string, boolean>;
+  fieldAccess: Record<string, Record<string, FieldAccessLevel>>;
+  policyVersion: number;
+  accessConfigured: boolean;
 }
 
 export interface SessionResponse {
@@ -31,28 +54,64 @@ export interface SessionResponse {
   user: AuthUser;
 }
 
+let onForbiddenCallback: (() => void) | null = null;
+export function registerForbiddenHandler(cb: (() => void) | null) {
+  onForbiddenCallback = cb;
+}
+
 // Single-flight refresh lock so concurrent 401s share one /auth/refresh call
 let refreshPromise: Promise<string | null> | null = null;
 
+async function getItem(key: string): Promise<string | null> {
+  if (Platform.OS === "web") {
+    try {
+      return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  }
+  return SecureStore.getItemAsync(key);
+}
+
+async function setItem(key: string, value: string): Promise<void> {
+  if (Platform.OS === "web") {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(key, value);
+    } catch {}
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
+async function deleteItem(key: string): Promise<void> {
+  if (Platform.OS === "web") {
+    try {
+      if (typeof localStorage !== "undefined") localStorage.removeItem(key);
+    } catch {}
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+}
+
 export async function getStoredTokens() {
   const [accessToken, refreshToken] = await Promise.all([
-    SecureStore.getItemAsync(ACCESS_TOKEN_KEY),
-    SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
+    getItem(ACCESS_TOKEN_KEY),
+    getItem(REFRESH_TOKEN_KEY),
   ]);
   return { accessToken, refreshToken };
 }
 
 export async function storeTokens(accessToken: string, refreshToken: string) {
   await Promise.all([
-    SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken),
-    SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken),
+    setItem(ACCESS_TOKEN_KEY, accessToken),
+    setItem(REFRESH_TOKEN_KEY, refreshToken),
   ]);
 }
 
 export async function clearStoredTokens() {
   await Promise.all([
-    SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
-    SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    deleteItem(ACCESS_TOKEN_KEY),
+    deleteItem(REFRESH_TOKEN_KEY),
   ]);
 }
 
@@ -63,7 +122,7 @@ async function performSingleFlightRefresh(): Promise<string | null> {
 
   refreshPromise = (async () => {
     try {
-      const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+      const refreshToken = await getItem(REFRESH_TOKEN_KEY);
       if (!refreshToken) return null;
 
       const res = await fetch(`${API_URL}/auth/refresh`, {
@@ -101,7 +160,7 @@ export async function apiRequest<T>(
   };
 
   if (!skipAuth) {
-    const token = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
+    const token = await getItem(ACCESS_TOKEN_KEY);
     if (token) {
       reqHeaders.Authorization = `Bearer ${token}`;
     }
@@ -123,6 +182,10 @@ export async function apiRequest<T>(
     }
   }
 
+  if (res.status === 403 && !skipAuth && onForbiddenCallback) {
+    onForbiddenCallback();
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -130,4 +193,3 @@ export async function apiRequest<T>(
 
   return data as T;
 }
-

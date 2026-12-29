@@ -236,8 +236,8 @@ export default function SiteDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const { user } = useAuth();
-  const canManage = user?.role === "admin" || user?.role === "manager";
+  const { can } = useAuth();
+  const canManage = can("projects.edit");
 
   const COLLAPSED_VISIBLE = 290;
   const EXPANDED_HEIGHT = Math.max(460, screenHeight - 200);

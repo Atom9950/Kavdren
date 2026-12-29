@@ -1,6 +1,6 @@
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
-import { PrismaClient, UserRole } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 
 dotenv.config();
 
@@ -30,12 +30,17 @@ async function main() {
       await tx.workspace.create({ data: { companyName } });
     }
 
+    const adminRole = await tx.role.findUnique({ where: { slug: "admin" } });
+    if (!adminRole) {
+      throw new Error("Admin role not seeded. Run prisma migrate deploy first.");
+    }
+
     await tx.user.create({
       data: {
         name,
         email,
         passwordHash,
-        role: UserRole.admin,
+        roleId: adminRole.id,
         status: "active",
       },
     });

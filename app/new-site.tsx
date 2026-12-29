@@ -38,7 +38,7 @@ import { CalendarModal, formatDisplayDate } from "../components/CalendarModal";
 interface ManagerOption {
   id: string;
   name: string;
-  role: string;
+  role: { id: string; slug: string; name: string } | null;
   status: string;
 }
 
@@ -53,7 +53,12 @@ type SheetKind = "project_type" | "site_manager" | "store_manager" | null;
 
 export default function SiteInfoScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isAdmin, fieldAccess } = useAuth();
+  const canSchedule = fieldAccess("projects", "schedule") !== "hidden";
+  const canClient = fieldAccess("projects", "client") !== "hidden";
+  const canBudget = fieldAccess("projects", "budget") !== "hidden";
+  const skipClientStep = !canClient && !canBudget;
+  const [submittingDirect, setSubmittingDirect] = useState(false);
   const existing = getSiteDraft();
 
   const [allUsers, setAllUsers] = useState<ManagerOption[]>([]);
@@ -78,8 +83,8 @@ export default function SiteInfoScreen() {
     }, [])
   );
 
-  const siteManagers = allUsers.filter((u) => u.role === "manager");
-  const storeManagers = allUsers.filter((u) => u.role === "site_store");
+  const siteManagers = allUsers.filter((u) => u.role !== null);
+  const storeManagers = allUsers.filter((u) => u.role !== null);
 
   const [name, setName] = useState(existing?.name || "");
   const [code, setCode] = useState(existing?.code || "");
@@ -131,17 +136,53 @@ export default function SiteInfoScreen() {
     }
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     setTriedSubmit(true);
     if (!name.trim() || !code.trim()) {
       Alert.alert("Missing fields", "Enter a site name and site code.");
       return;
     }
-    if (startDate && endDate && endDate < startDate) {
+    if (canSchedule && startDate && endDate && endDate < startDate) {
       Alert.alert(
         "Invalid deadline",
         "Deadline cannot be earlier than the start date."
       );
+      return;
+    }
+
+    if (skipClientStep) {
+      setSubmittingDirect(true);
+      try {
+        const { uploadImagesToCloudinary } = await import("../lib/cloudinary");
+        const uploadedPhotoUrls = await uploadImagesToCloudinary(photos);
+        await apiRequest("/projects", {
+          method: "POST",
+          body: JSON.stringify({
+            name: name.trim(),
+            code: code.trim().toUpperCase(),
+            phaseLabel: phaseLabel.trim() || undefined,
+            projectType,
+            location: location.trim() || undefined,
+            sitePhone: sitePhone.trim() || undefined,
+            startDate: canSchedule ? startDate.trim() || undefined : undefined,
+            endDate: canSchedule ? endDate.trim() || undefined : undefined,
+            workersRecruited: Number(workersRecruited) || 0,
+            workerBatchName: workerBatchName.trim() || undefined,
+            managerId: isAdmin ? managerId || user?.id || "" : user?.id || "",
+            storeManagerId: isAdmin ? storeManagerId || undefined : undefined,
+            photoUrls: uploadedPhotoUrls,
+          }),
+        });
+        clearSiteDraft();
+        router.replace("/(tabs)/sites");
+      } catch (err) {
+        Alert.alert(
+          "Failed to create site",
+          err instanceof Error ? err.message : "Could not save site"
+        );
+      } finally {
+        setSubmittingDirect(false);
+      }
       return;
     }
 
@@ -152,12 +193,12 @@ export default function SiteInfoScreen() {
       projectType,
       location: location.trim(),
       sitePhone: sitePhone.trim(),
-      startDate: startDate.trim(),
-      endDate: endDate.trim(),
+      startDate: canSchedule ? startDate.trim() : "",
+      endDate: canSchedule ? endDate.trim() : "",
       workersRecruited: workersRecruited.trim(),
       workerBatchName: workerBatchName.trim(),
-      managerId: managerId || user?.id || "",
-      storeManagerId,
+      managerId: isAdmin ? managerId || user?.id || "" : user?.id || "",
+      storeManagerId: isAdmin ? storeManagerId : "",
       photoUrls: photos,
     });
 
@@ -422,6 +463,7 @@ export default function SiteInfoScreen() {
             </View>
 
             {/* 4. Schedule Section */}
+            {canSchedule && (
             <View>
               <Text className="pb-2 font-medium text-[12px] uppercase tracking-wider text-on-surface-muted">
                 Schedule
@@ -483,6 +525,7 @@ export default function SiteInfoScreen() {
                 </View>
               </Pressable>
             </View>
+            )}
 
             {/* 5. Team Section */}
             <View>
@@ -490,6 +533,8 @@ export default function SiteInfoScreen() {
                 Team
               </Text>
 
+              {isAdmin && (
+              <>
               {/* Site manager */}
               <Pressable
                 onPress={() => {
@@ -570,6 +615,8 @@ export default function SiteInfoScreen() {
                   <ChevronRight size={16} color="#71717A" strokeWidth={1.5} />
                 </View>
               </Pressable>
+              </>
+              )}
 
               {/* Workers */}
               <View
@@ -631,10 +678,15 @@ export default function SiteInfoScreen() {
           >
             <Pressable
               onPress={handleNext}
+              disabled={submittingDirect}
               className="w-full items-center justify-center rounded-full bg-primary py-3.5 active:opacity-85"
             >
               <Text className="font-medium text-[15px] text-on-primary">
-                Next
+                {submittingDirect
+                  ? "Creating..."
+                  : skipClientStep
+                  ? "Create Site"
+                  : "Next"}
               </Text>
             </Pressable>
           </View>
@@ -738,12 +790,7 @@ export default function SiteInfoScreen() {
                   const selectedId =
                     activeSheet === "store_manager" ? storeManagerId : managerId;
                   const isSelected = selectedId === mgr.id;
-                  const roleLabel =
-                    mgr.role === "manager"
-                      ? "Site Manager"
-                      : mgr.role === "site_store"
-                      ? "Store Manager"
-                      : "Admin";
+                  const roleLabel = mgr.role?.name ?? "Member";
                   return (
                     <Pressable
                       key={mgr.id}

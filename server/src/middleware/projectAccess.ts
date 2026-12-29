@@ -1,22 +1,33 @@
-import { Prisma, UserRole } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { AuthUser } from "../middleware/auth";
 import { prisma } from "../config/prisma";
 
+const NO_ACCESS_WHERE: Prisma.ProjectWhereInput = {
+  id: "00000000-0000-0000-0000-000000000000",
+};
+
 /**
- * Returns a Prisma `ProjectWhereInput` filter restricting `manager` and
- * `site_store` users to projects they are explicitly assigned to.
+ * Returns a Prisma `ProjectWhereInput` filter restricting `assigned`-scope
+ * users to projects where they are `managerId`, `storeManagerId`, or an
+ * explicit `ProjectMember`.
  */
 export function projectScopeWhere(user: AuthUser): Prisma.ProjectWhereInput {
-  if (user.role === UserRole.admin || user.role === UserRole.accounts) {
+  if (!user.role) {
+    return NO_ACCESS_WHERE;
+  }
+  if (!user.accessConfigured && !user.role.isSystemAdmin) {
+    return NO_ACCESS_WHERE;
+  }
+  if (user.policy.scope === "all") {
     return {};
   }
-  if (user.role === UserRole.manager) {
-    return { managerId: user.id };
-  }
-  if (user.role === UserRole.site_store) {
-    return { storeManagerId: user.id };
-  }
-  return { id: "00000000-0000-0000-0000-000000000000" };
+  return {
+    OR: [
+      { managerId: user.id },
+      { storeManagerId: user.id },
+      { members: { some: { userId: user.id } } },
+    ],
+  };
 }
 
 /**
@@ -29,20 +40,27 @@ export async function checkProjectAccess(
 ): Promise<boolean | null> {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, managerId: true, storeManagerId: true },
+    select: {
+      id: true,
+      managerId: true,
+      storeManagerId: true,
+      members: {
+        where: { userId: user.id },
+        select: { id: true },
+        take: 1,
+      },
+    },
   });
 
   if (!project) return null;
 
-  if (user.role === UserRole.admin || user.role === UserRole.accounts) {
-    return true;
-  }
-  if (user.role === UserRole.manager) {
-    return project.managerId === user.id;
-  }
-  if (user.role === UserRole.site_store) {
-    return project.storeManagerId === user.id;
-  }
-  return false;
-}
+  if (!user.role) return false;
+  if (!user.accessConfigured && !user.role.isSystemAdmin) return false;
+  if (user.policy.scope === "all") return true;
 
+  return (
+    project.managerId === user.id ||
+    project.storeManagerId === user.id ||
+    project.members.length > 0
+  );
+}

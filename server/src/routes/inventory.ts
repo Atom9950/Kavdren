@@ -1,12 +1,21 @@
 import crypto from "crypto";
 import { Router } from "express";
-import { Prisma, UserRole } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { authenticateUser, requireRole } from "../middleware/auth";
+import {
+  authenticateUser,
+  requireAnyPermission,
+  requirePermission,
+} from "../middleware/auth";
 import {
   checkProjectAccess,
   projectScopeWhere,
 } from "../middleware/projectAccess";
+import {
+  assertWritableFields,
+  filterRecordFields,
+  filterRecordsFields,
+} from "../middleware/fieldAccess";
 import { prisma } from "../config/prisma";
 
 const router = Router();
@@ -45,25 +54,57 @@ function generateRequestCode(): string {
   return `MR-${ts}-${rand}`;
 }
 
-router.get("/", async (req, res) => {
-  const user = req.user!;
-  const isUnrestricted =
-    user.role === UserRole.admin || user.role === UserRole.accounts;
+router.get(
+  "/",
+  requireAnyPermission("inventory.view", "material_requests.create"),
+  async (req, res) => {
+    const user = req.user!;
+    const policy = user.policy;
+    const hasInventoryView = policy.permissions["inventory.view"] === true;
 
-  const items = await prisma.inventoryItem.findMany({
-    where: isUnrestricted
-      ? {}
-      : {
+    // Users who only have material_requests.create (without inventory.view)
+    // can still select items for requests, without seeing stock quantities.
+    if (!hasInventoryView) {
+      const items = await prisma.inventoryItem.findMany({
+        where: {
           OR: [{ projectId: null }, { project: projectScopeWhere(user) }],
         },
-    orderBy: { name: "asc" },
-  });
-  res.json({ items });
-});
+        select: {
+          id: true,
+          sku: true,
+          name: true,
+          unit: true,
+          location: true,
+          projectId: true,
+        },
+        orderBy: { name: "asc" },
+      });
+      return res.json({ items });
+    }
+
+    const canViewCentral =
+      policy.scope === "all" || policy.permissions["inventory.central_view"] === true;
+
+    const items = await prisma.inventoryItem.findMany({
+      where: canViewCentral
+        ? { OR: [{ projectId: null }, { project: projectScopeWhere(user) }] }
+        : { project: projectScopeWhere(user), projectId: { not: null } },
+      orderBy: { name: "asc" },
+    });
+
+    res.json({
+      items: filterRecordsFields(
+        "inventory",
+        items as unknown as Record<string, unknown>[],
+        policy
+      ),
+    });
+  }
+);
 
 router.post(
   "/",
-  requireRole(UserRole.admin, UserRole.manager, UserRole.site_store),
+  requireAnyPermission("inventory.create", "inventory.central_edit"),
   async (req, res) => {
     const parsed = createInventoryItemSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -72,13 +113,30 @@ router.post(
         .json({ error: parsed.error.issues[0]?.message || "Invalid inventory item" });
     }
 
+    const policy = req.user!.policy;
+    const fieldCheck = assertWritableFields(
+      "inventory",
+      req.body as Record<string, unknown>,
+      policy
+    );
+    if (!fieldCheck.ok) {
+      return res.status(403).json({
+        error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      });
+    }
+
     if (!parsed.data.projectId) {
-      if (req.user!.role !== UserRole.admin) {
+      if (!policy.permissions["inventory.central_edit"]) {
         return res
           .status(403)
-          .json({ error: "Only admins can add Central Store items" });
+          .json({ error: "Central stock edit permission is required" });
       }
     } else {
+      if (!policy.permissions["inventory.create"]) {
+        return res
+          .status(403)
+          .json({ error: "Site inventory create permission is required" });
+      }
       const access = await checkProjectAccess(req.user!, parsed.data.projectId);
       if (access === null) {
         return res.status(404).json({ error: "Site not found" });
@@ -92,7 +150,13 @@ router.post(
 
     try {
       const item = await prisma.inventoryItem.create({ data: parsed.data });
-      res.status(201).json({ item });
+      res.status(201).json({
+        item: filterRecordFields(
+          "inventory",
+          item as unknown as Record<string, unknown>,
+          policy
+        ),
+      });
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -109,13 +173,25 @@ router.post(
 
 router.post(
   "/:id/add-stock",
-  requireRole(UserRole.admin, UserRole.manager, UserRole.site_store),
+  requireAnyPermission("inventory.edit", "inventory.central_edit"),
   async (req, res) => {
     const parsed = addStockSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res
-        .status(400)
-        .json({ error: parsed.error.issues[0]?.message || "Positive quantity is required" });
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || "Positive quantity is required",
+      });
+    }
+
+    const policy = req.user!.policy;
+    const fieldCheck = assertWritableFields(
+      "inventory",
+      { quantity: parsed.data.quantity },
+      policy
+    );
+    if (!fieldCheck.ok) {
+      return res.status(403).json({
+        error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      });
     }
 
     const itemId = String(req.params.id);
@@ -129,12 +205,17 @@ router.post(
     }
 
     if (!existing.projectId) {
-      if (req.user!.role !== UserRole.admin) {
+      if (!policy.permissions["inventory.central_edit"]) {
         return res
           .status(403)
-          .json({ error: "Only admins can modify Central Store stock" });
+          .json({ error: "Central stock edit permission is required" });
       }
     } else {
+      if (!policy.permissions["inventory.edit"]) {
+        return res
+          .status(403)
+          .json({ error: "Site stock edit permission is required" });
+      }
       const access = await checkProjectAccess(req.user!, existing.projectId);
       if (!access) {
         return res
@@ -147,57 +228,94 @@ router.post(
       where: { id: itemId },
       data: { quantity: { increment: parsed.data.quantity } },
     });
-    res.json({ item });
+    res.json({
+      item: filterRecordFields(
+        "inventory",
+        item as unknown as Record<string, unknown>,
+        policy
+      ),
+    });
   }
 );
 
-router.get("/requests", async (req, res) => {
-  const requests = await prisma.materialRequest.findMany({
-    where: { project: projectScopeWhere(req.user!) },
-    include: {
-      project: { select: { id: true, name: true, code: true } },
-      requestedBy: { select: { id: true, name: true } },
-      items: { include: { inventoryItem: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  res.json({ requests });
-});
-
-router.post("/requests", async (req, res) => {
-  const parsed = createRequestSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res
-      .status(400)
-      .json({ error: parsed.error.issues[0]?.message || "Invalid request" });
-  }
-
-  const access = await checkProjectAccess(req.user!, parsed.data.projectId);
-  if (access === null) {
-    return res.status(404).json({ error: "Site not found" });
-  }
-  if (!access) {
-    return res.status(403).json({ error: "You are not assigned to this site" });
-  }
-
-  const request = await prisma.materialRequest.create({
-    data: {
-      code: generateRequestCode(),
-      projectId: parsed.data.projectId,
-      requestedById: req.user!.id,
-      notes: parsed.data.notes,
-      items: {
-        create: parsed.data.items,
+router.get(
+  "/requests",
+  requirePermission("material_requests.view"),
+  async (req, res) => {
+    const requests = await prisma.materialRequest.findMany({
+      where: { project: projectScopeWhere(req.user!) },
+      include: {
+        project: { select: { id: true, name: true, code: true } },
+        requestedBy: { select: { id: true, name: true } },
+        items: { include: { inventoryItem: true } },
       },
-    },
-    include: { items: true },
-  });
-  res.status(201).json({ request });
-});
+      orderBy: { createdAt: "desc" },
+    });
+    res.json({
+      requests: filterRecordsFields(
+        "material_requests",
+        requests as unknown as Record<string, unknown>[],
+        req.user!.policy
+      ),
+    });
+  }
+);
+
+router.post(
+  "/requests",
+  requirePermission("material_requests.create"),
+  async (req, res) => {
+    const parsed = createRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res
+        .status(400)
+        .json({ error: parsed.error.issues[0]?.message || "Invalid request" });
+    }
+
+    const fieldCheck = assertWritableFields(
+      "material_requests",
+      req.body as Record<string, unknown>,
+      req.user!.policy
+    );
+    if (!fieldCheck.ok) {
+      return res.status(403).json({
+        error: `Field group "${fieldCheck.group}" is read-only or hidden for your role`,
+      });
+    }
+
+    const access = await checkProjectAccess(req.user!, parsed.data.projectId);
+    if (access === null) {
+      return res.status(404).json({ error: "Site not found" });
+    }
+    if (!access) {
+      return res.status(403).json({ error: "You are not assigned to this site" });
+    }
+
+    const request = await prisma.materialRequest.create({
+      data: {
+        code: generateRequestCode(),
+        projectId: parsed.data.projectId,
+        requestedById: req.user!.id,
+        notes: parsed.data.notes,
+        items: {
+          create: parsed.data.items,
+        },
+      },
+      include: { items: true },
+    });
+    res.status(201).json({
+      request: filterRecordFields(
+        "material_requests",
+        request as unknown as Record<string, unknown>,
+        req.user!.policy
+      ),
+    });
+  }
+);
 
 router.post(
   "/requests/:id/approve",
-  requireRole(UserRole.admin, UserRole.manager),
+  requirePermission("material_requests.approve"),
   async (req, res) => {
     const requestId = String(req.params.id);
 
@@ -262,7 +380,7 @@ router.post(
 
 router.post(
   "/requests/:id/reject",
-  requireRole(UserRole.admin, UserRole.manager),
+  requirePermission("material_requests.approve"),
   async (req, res) => {
     const requestId = String(req.params.id);
 

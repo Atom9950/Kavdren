@@ -228,11 +228,10 @@ function FeedPhotoCarousel({
 export default function HomeScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const router = useRouter();
-  const { user } = useAuth();
-
-  const role = user?.role || "site_store";
-  const isAdmin = role === "admin";
-  const canApprove = role === "admin" || role === "manager";
+  const { user, isAdmin, can } = useAuth();
+  const canCreateSite = can("projects.create");
+  const canApprove =
+    can("material_requests.approve") || can("finance.orders_approve");
 
   const [projects, setProjects] = useState<FeedProject[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
@@ -523,7 +522,7 @@ export default function HomeScreen() {
               </Text>
             </View>
 
-            {isAdmin && (
+            {canCreateSite && (
               <Pressable
                 onPress={() => router.push("/new-site")}
                 className="flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 active:opacity-90"

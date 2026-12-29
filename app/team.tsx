@@ -18,25 +18,23 @@ import { apiRequest } from "../lib/api";
 import { useAuth } from "../contexts/AuthContext";
 import { HairlineDivider } from "../components/HairlineDivider";
 
-type RoleOption = "manager" | "site_store" | "accounts" | "admin";
-type FilterTab = "all" | "managers" | "site" | "revoked";
+type FilterTab = "all" | "active" | "unassigned" | "revoked";
 
 interface TeamUser {
   id: string;
   name: string;
-  email: string;
-  role: RoleOption;
+  email?: string;
+  roleId: string | null;
+  role: {
+    id: string;
+    slug: string;
+    name: string;
+    isSystemAdmin: boolean;
+  } | null;
   status: "active" | "suspended";
-  lastLogin: string | null;
+  lastLogin?: string | null;
   createdAt: string;
 }
-
-const ROLE_LABELS: Record<RoleOption, string> = {
-  admin: "Admin",
-  manager: "Site Manager",
-  site_store: "Store Manager",
-  accounts: "Accounts",
-};
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -81,19 +79,19 @@ export default function TeamScreen() {
       const matchesTab =
         activeTab === "all" ||
         (activeTab === "revoked" && u.status === "suspended") ||
-        (activeTab === "site" &&
+        (activeTab === "unassigned" &&
           u.status === "active" &&
-          u.role === "site_store") ||
-        (activeTab === "managers" &&
+          u.role === null) ||
+        (activeTab === "active" &&
           u.status === "active" &&
-          u.role === "manager");
+          u.role !== null);
 
       if (!matchesTab) return false;
       if (!q) return true;
       return (
         u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        ROLE_LABELS[u.role].toLowerCase().includes(q)
+        (u.email ?? "").toLowerCase().includes(q) ||
+        (u.role?.name ?? "No role").toLowerCase().includes(q)
       );
     });
   }, [users, activeTab, query]);
@@ -141,21 +139,69 @@ export default function TeamScreen() {
     }
   };
 
+  const handleAssignRole = async (target: TeamUser) => {
+    try {
+      const rolesRes = await apiRequest<{ roles: { id: string; name: string }[] }>(
+        "/roles"
+      );
+      Alert.alert(
+        `Assign Role · ${target.name}`,
+        "Select a role for this member:",
+        [
+          { text: "Cancel", style: "cancel" },
+          ...rolesRes.roles.map((r) => ({
+            text: r.name,
+            onPress: async () => {
+              try {
+                await apiRequest(`/users/${target.id}/role`, {
+                  method: "PATCH",
+                  body: JSON.stringify({ roleId: r.id }),
+                });
+                await loadUsers();
+              } catch (err) {
+                Alert.alert(
+                  "Role assignment failed",
+                  err instanceof Error ? err.message : "Could not update role"
+                );
+              }
+            },
+          })),
+        ]
+      );
+    } catch (err) {
+      Alert.alert(
+        "Failed to load roles",
+        err instanceof Error ? err.message : "Could not fetch roles"
+      );
+    }
+  };
+
   const handleManageUser = (target: TeamUser) => {
     if (target.id === currentUser?.id) {
       Alert.alert(target.name, "This is your current admin account.");
       return;
     }
+    if (!currentUser?.role?.isSystemAdmin) {
+      return;
+    }
 
     Alert.alert(
       target.name,
-      `${target.email} · ${ROLE_LABELS[target.role]}`,
+      `${target.email ? `${target.email} · ` : ""}${target.role?.name ?? "Waiting for role"}`,
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Issue Password Reset",
-          onPress: () => handleIssueResetCode(target),
+          text: "Assign Role",
+          onPress: () => handleAssignRole(target),
         },
+        ...(target.email
+          ? [
+              {
+                text: "Issue Password Reset",
+                onPress: () => handleIssueResetCode(target),
+              },
+            ]
+          : []),
         ...(target.status === "active"
           ? [
               {
@@ -240,8 +286,8 @@ export default function TeamScreen() {
             {(
               [
                 { id: "all", label: `All (${users.length})` },
-                { id: "managers", label: "Site Manager" },
-                { id: "site", label: "Store Manager" },
+                { id: "active", label: "Active" },
+                { id: "unassigned", label: "No Role" },
                 { id: "revoked", label: "Revoked" },
               ] as const
             ).map((tab) => {
@@ -304,7 +350,8 @@ export default function TeamScreen() {
                           numberOfLines={1}
                           className="font-sans text-[13px] leading-[18px] text-on-surface-muted"
                         >
-                          {member.email} · {ROLE_LABELS[member.role]}
+                          {member.email ? `${member.email} · ` : ""}
+                          {member.role?.name ?? "Waiting for role"}
                         </Text>
                       </View>
                     </View>

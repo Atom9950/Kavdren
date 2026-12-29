@@ -17,11 +17,20 @@ import { HairlineDivider } from "../../components/HairlineDivider";
 
 export default function TabLayout() {
   const router = useRouter();
-  const { user } = useAuth();
-  const role = user?.role;
+  const { can } = useAuth();
 
-  const canSeeSites = role !== "accounts";
-  const canSeeFinance = role !== "site_store";
+  const canSeeSites = can("projects.view");
+  const canSeeStock =
+    can("inventory.view") ||
+    can("material_requests.view") ||
+    can("material_requests.create");
+  const canSeeFinance =
+    can("finance.orders_view") ||
+    can("finance.invoices_view") ||
+    can("finance.vendors_view");
+  const canAddDailyLog = can("daily_logs.create");
+  const canAddIssue = can("issues.create");
+  const canQuickAdd = canAddDailyLog || canAddIssue;
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -72,23 +81,26 @@ export default function TabLayout() {
           options={{
             title: "",
             tabBarLabel: () => null,
-            tabBarButton: () => (
-              <View className="flex-1 items-center justify-center">
-                <Pressable
-                  onPress={() => setMenuOpen(true)}
-                  accessibilityLabel="Quick add"
-                  className="h-8 w-8 items-center justify-center rounded-full bg-primary active:opacity-85"
-                >
-                  <Plus size={18} color="#FFFFFF" strokeWidth={1.5} />
-                </Pressable>
-              </View>
-            ),
+            tabBarButton: canQuickAdd
+              ? () => (
+                  <View className="flex-1 items-center justify-center">
+                    <Pressable
+                      onPress={() => setMenuOpen(true)}
+                      accessibilityLabel="Quick add"
+                      className="h-8 w-8 items-center justify-center rounded-full bg-primary active:opacity-85"
+                    >
+                      <Plus size={18} color="#FFFFFF" strokeWidth={1.5} />
+                    </Pressable>
+                  </View>
+                )
+              : () => null,
           }}
         />
         <Tabs.Screen
           name="stock"
           options={{
             title: "Stock",
+            href: canSeeStock ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <DockStockIcon size={20} color={color} focused={focused} />
             ),
@@ -125,33 +137,37 @@ export default function TabLayout() {
               borderColor: "#E4E4E7",
             }}
           >
-            <Pressable
-              onPress={() => {
-                setMenuOpen(false);
-                router.push("/new-daily-log");
-              }}
-              className="flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-tonal"
-            >
-              <FileText size={18} color="#09090B" strokeWidth={1.5} />
-              <Text className="font-medium text-[15px] text-on-surface">
-                Add Daily Log
-              </Text>
-            </Pressable>
+            {canAddDailyLog && (
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  router.push("/new-daily-log");
+                }}
+                className="flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-tonal"
+              >
+                <FileText size={18} color="#09090B" strokeWidth={1.5} />
+                <Text className="font-medium text-[15px] text-on-surface">
+                  Add Daily Log
+                </Text>
+              </Pressable>
+            )}
 
-            <HairlineDivider />
+            {canAddDailyLog && canAddIssue && <HairlineDivider />}
 
-            <Pressable
-              onPress={() => {
-                setMenuOpen(false);
-                router.push("/new-issue");
-              }}
-              className="flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-tonal"
-            >
-              <AlertCircle size={18} color="#09090B" strokeWidth={1.5} />
-              <Text className="font-medium text-[15px] text-on-surface">
-                Report Issue
-              </Text>
-            </Pressable>
+            {canAddIssue && (
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  router.push("/new-issue");
+                }}
+                className="flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-tonal"
+              >
+                <AlertCircle size={18} color="#09090B" strokeWidth={1.5} />
+                <Text className="font-medium text-[15px] text-on-surface">
+                  Report Issue
+                </Text>
+              </Pressable>
+            )}
           </Pressable>
         </Pressable>
       </Modal>

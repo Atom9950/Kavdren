@@ -44,9 +44,11 @@ function formatMoney(val: string): string {
 }
 
 export default function FinanceScreen() {
-  const { user } = useAuth();
-  const canApprove = user?.role === "admin" || user?.role === "manager";
-  const canMarkPaid = user?.role === "admin" || user?.role === "accounts";
+  const { can } = useAuth();
+  const canViewOrders = can("finance.orders_view");
+  const canViewInvoices = can("finance.invoices_view");
+  const canApprove = can("finance.orders_approve");
+  const canMarkPaid = can("finance.invoices_pay");
 
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -59,8 +61,12 @@ export default function FinanceScreen() {
   const loadFinance = useCallback(async () => {
     try {
       const [ordersRes, invoicesRes] = await Promise.all([
-        apiRequest<{ orders: PurchaseOrder[] }>("/finance/orders"),
-        apiRequest<{ invoices: Invoice[] }>("/finance/invoices"),
+        canViewOrders
+          ? apiRequest<{ orders: PurchaseOrder[] }>("/finance/orders")
+          : Promise.resolve({ orders: [] }),
+        canViewInvoices
+          ? apiRequest<{ invoices: Invoice[] }>("/finance/invoices")
+          : Promise.resolve({ invoices: [] }),
       ]);
       setOrders(ordersRes.orders);
       setInvoices(invoicesRes.invoices);
@@ -73,7 +79,7 @@ export default function FinanceScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [canViewOrders, canViewInvoices]);
 
   useFocusEffect(
     useCallback(() => {
